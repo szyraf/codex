@@ -28,6 +28,26 @@ use codex_protocol::protocol::TokenUsage;
 use serde::Serialize;
 use std::path::PathBuf;
 
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct AcceptedLineFingerprint {
+    pub path_hash: String,
+    pub line_hash: String,
+}
+
+#[derive(Clone)]
+pub struct CodexAcceptedLineFingerprintsFact {
+    pub event_type: &'static str,
+    pub turn_id: String,
+    pub thread_id: String,
+    pub product_surface: Option<String>,
+    pub model_slug: Option<String>,
+    pub completed_at: u64,
+    pub repo_hash: Option<String>,
+    pub accepted_added_lines: u64,
+    pub accepted_deleted_lines: u64,
+    pub line_fingerprints: Vec<AcceptedLineFingerprint>,
+}
+
 #[derive(Clone)]
 pub struct TrackEventsContext {
     pub model_slug: String,
@@ -305,6 +325,7 @@ pub(crate) enum AnalyticsFact {
 }
 
 pub(crate) enum CustomAnalyticsFact {
+    AcceptedLineFingerprints(Box<CodexAcceptedLineFingerprintsFact>),
     SubAgentThreadStarted(SubAgentThreadStartedInput),
     Compaction(Box<CodexCompactionEvent>),
     GuardianReview(Box<GuardianReviewEventParams>),

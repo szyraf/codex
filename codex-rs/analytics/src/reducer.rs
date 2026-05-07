@@ -1,3 +1,4 @@
+use crate::accepted_line_events::accepted_line_fingerprint_event_requests;
 use crate::events::AppServerRpcTransport;
 use crate::events::CodexAppMentionedEventRequest;
 use crate::events::CodexAppServerClientMetadata;
@@ -327,6 +328,9 @@ impl AnalyticsReducer {
                 response: _response,
             } => {}
             AnalyticsFact::Custom(input) => match input {
+                CustomAnalyticsFact::AcceptedLineFingerprints(input) => {
+                    self.ingest_accepted_line_fingerprints(*input, out);
+                }
                 CustomAnalyticsFact::SubAgentThreadStarted(input) => {
                     self.ingest_subagent_thread_started(input, out);
                 }
@@ -417,6 +421,14 @@ impl AnalyticsReducer {
         out.push(TrackEventRequest::ThreadInitialized(
             subagent_thread_started_event_request(input),
         ));
+    }
+
+    fn ingest_accepted_line_fingerprints(
+        &mut self,
+        input: crate::facts::CodexAcceptedLineFingerprintsFact,
+        out: &mut Vec<TrackEventRequest>,
+    ) {
+        out.extend(accepted_line_fingerprint_event_requests(input));
     }
 
     fn ingest_guardian_review(

@@ -61,11 +61,15 @@ use crate::unavailable_tool::collect_unavailable_called_tools;
 use crate::util::backoff;
 use crate::util::error_or_panic;
 use codex_analytics::AppInvocation;
+use codex_analytics::CodexAcceptedLineFingerprintsFact;
 use codex_analytics::CompactionPhase;
 use codex_analytics::CompactionReason;
 use codex_analytics::InvocationType;
 use codex_analytics::TurnResolvedConfigFact;
+use codex_analytics::accepted_line_fingerprints_from_unified_diff;
+use codex_analytics::accepted_line_repo_hash_for_cwd;
 use codex_analytics::build_track_events_context;
+use codex_analytics::now_unix_seconds;
 use codex_async_utils::OrCancelExt;
 use codex_features::Feature;
 use codex_git_utils::get_git_repo_root;
@@ -664,7 +668,42 @@ pub(crate) async fn run_turn(
         }
     }
 
+    emit_accepted_line_fingerprints_analytics(&sess, &turn_context, &turn_diff_tracker).await;
+
     last_agent_message
+}
+
+async fn emit_accepted_line_fingerprints_analytics(
+    sess: &Session,
+    turn_context: &TurnContext,
+    turn_diff_tracker: &SharedTurnDiffTracker,
+) {
+    let Some(unified_diff) = ({
+        let tracker = turn_diff_tracker.lock().await;
+        tracker.get_unified_diff()
+    }) else {
+        return;
+    };
+
+    let summary = accepted_line_fingerprints_from_unified_diff(&unified_diff);
+    if summary.accepted_added_lines == 0 && summary.accepted_deleted_lines == 0 {
+        return;
+    }
+
+    sess.services
+        .analytics_events_client
+        .track_accepted_line_fingerprints(CodexAcceptedLineFingerprintsFact {
+            event_type: "codex.accepted_line_fingerprints",
+            turn_id: turn_context.sub_id.clone(),
+            thread_id: sess.conversation_id.to_string(),
+            product_surface: Some("codex".to_string()),
+            model_slug: Some(turn_context.model_info.slug.clone()),
+            completed_at: now_unix_seconds(),
+            repo_hash: accepted_line_repo_hash_for_cwd(turn_context.cwd.as_path()).await,
+            accepted_added_lines: summary.accepted_added_lines,
+            accepted_deleted_lines: summary.accepted_deleted_lines,
+            line_fingerprints: summary.line_fingerprints,
+        });
 }
 
 async fn track_turn_resolved_config_analytics(
