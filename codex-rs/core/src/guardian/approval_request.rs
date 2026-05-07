@@ -43,6 +43,7 @@ pub(crate) enum GuardianApprovalRequest {
     },
     ApplyPatch {
         id: String,
+        environment_id: String,
         cwd: AbsolutePathBuf,
         files: Vec<AbsolutePathBuf>,
         patch: String,
@@ -310,11 +311,13 @@ pub(crate) fn guardian_approval_request_to_json(
         }),
         GuardianApprovalRequest::ApplyPatch {
             id: _,
+            environment_id,
             cwd,
             files,
             patch,
         } => Ok(serde_json::json!({
             "tool": "apply_patch",
+            "environment_id": environment_id,
             "cwd": cwd,
             "files": files,
             "patch": patch,

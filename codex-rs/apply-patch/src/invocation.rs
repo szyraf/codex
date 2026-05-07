@@ -14,7 +14,6 @@ use crate::ApplyPatchAction;
 use crate::ApplyPatchArgs;
 use crate::ApplyPatchError;
 use crate::ApplyPatchFileChange;
-use crate::ApplyPatchFileUpdate;
 use crate::IoError;
 use crate::MaybeApplyPatchVerified;
 use crate::parser::Hunk;
@@ -154,6 +153,7 @@ pub async fn maybe_parse_apply_patch_verified(
         MaybeApplyPatch::Body(ApplyPatchArgs {
             patch,
             hunks,
+            environment_id: _,
             workdir,
         }) => {
             let effective_cwd = workdir
@@ -163,53 +163,44 @@ pub async fn maybe_parse_apply_patch_verified(
             let mut changes = HashMap::new();
             for hunk in hunks {
                 let path = hunk.resolve_path(&effective_cwd);
-                match hunk {
+                let change = match hunk {
                     Hunk::AddFile { contents, .. } => {
-                        changes.insert(
-                            path.into_path_buf(),
-                            ApplyPatchFileChange::Add { content: contents },
-                        );
+                        ApplyPatchFileChange::Add { content: contents }
                     }
                     Hunk::DeleteFile { .. } => {
                         let content = match fs.read_file_text(&path, sandbox).await {
                             Ok(content) => content,
-                            Err(e) => {
+                            Err(source) => {
                                 return MaybeApplyPatchVerified::CorrectnessError(
                                     ApplyPatchError::IoError(IoError {
                                         context: format!("Failed to read {}", path.display()),
-                                        source: e,
+                                        source,
                                     }),
                                 );
                             }
                         };
-                        changes.insert(
-                            path.into_path_buf(),
-                            ApplyPatchFileChange::Delete { content },
-                        );
+                        ApplyPatchFileChange::Delete { content }
                     }
                     Hunk::UpdateFile {
                         move_path, chunks, ..
                     } => {
-                        let ApplyPatchFileUpdate {
+                        let update =
+                            match unified_diff_from_chunks(&path, &chunks, fs, sandbox).await {
+                                Ok(update) => update,
+                                Err(err) => {
+                                    return MaybeApplyPatchVerified::CorrectnessError(err);
+                                }
+                            };
+                        let (unified_diff, new_content) = update.into_parts();
+                        ApplyPatchFileChange::Update {
                             unified_diff,
-                            content: contents,
-                            ..
-                        } = match unified_diff_from_chunks(&path, &chunks, fs, sandbox).await {
-                            Ok(diff) => diff,
-                            Err(e) => {
-                                return MaybeApplyPatchVerified::CorrectnessError(e);
-                            }
-                        };
-                        changes.insert(
-                            path.into_path_buf(),
-                            ApplyPatchFileChange::Update {
-                                unified_diff,
-                                move_path: move_path.map(|p| effective_cwd.join(p).into_path_buf()),
-                                new_content: contents,
-                            },
-                        );
+                            move_path: move_path
+                                .map(|move_path| effective_cwd.join(move_path).into_path_buf()),
+                            new_content,
+                        }
                     }
-                }
+                };
+                changes.insert(path.into_path_buf(), change);
             }
             MaybeApplyPatchVerified::Body(ApplyPatchAction {
                 changes,
@@ -378,6 +369,7 @@ fn extract_apply_patch_from_bash(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ApplyPatchFileUpdate;
     use crate::unified_diff_from_chunks;
     use assert_matches::assert_matches;
     use codex_exec_server::LOCAL_FS;

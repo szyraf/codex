@@ -3,6 +3,8 @@
 use std::fs;
 
 use assert_matches::assert_matches;
+use codex_exec_server::LOCAL_ENVIRONMENT_ID;
+use codex_exec_server::REMOTE_ENVIRONMENT_ID;
 use codex_features::Feature;
 use codex_protocol::items::TurnItem;
 use codex_protocol::models::PermissionProfile;
@@ -10,10 +12,13 @@ use codex_protocol::plan_tool::StepStatus;
 use codex_protocol::protocol::AskForApproval;
 use codex_protocol::protocol::EventMsg;
 use codex_protocol::protocol::Op;
+use codex_protocol::protocol::TurnEnvironmentSelection;
 use codex_protocol::user_input::UserInput;
+use core_test_support::PathBufExt;
 use core_test_support::assert_regex_match;
 use core_test_support::responses;
 use core_test_support::responses::ResponsesRequest;
+use core_test_support::responses::ev_apply_patch_custom_tool_call;
 use core_test_support::responses::ev_apply_patch_function_call;
 use core_test_support::responses::ev_assistant_message;
 use core_test_support::responses::ev_completed;
@@ -435,6 +440,157 @@ A {file_name}
     assert_eq!(
         updated_contents, "Tool harness apply patch\n",
         "expected updated file content"
+    );
+
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn apply_patch_multi_environment_uses_remote_executor() -> anyhow::Result<()> {
+    skip_if_no_network!(Ok(()));
+
+    let server = start_mock_server().await;
+
+    let mut builder = test_codex().with_config(|config| {
+        config
+            .features
+            .enable(Feature::ApplyPatchFreeform)
+            .expect("test config should allow feature update");
+    });
+    let test = builder.build_remote_aware(&server).await?;
+
+    let local_cwd = test.cwd.path().to_path_buf().abs();
+    let remote_cwd = test.config.cwd.clone();
+    let turn_environments = vec![
+        TurnEnvironmentSelection {
+            environment_id: LOCAL_ENVIRONMENT_ID.to_string(),
+            cwd: local_cwd.clone(),
+        },
+        TurnEnvironmentSelection {
+            environment_id: REMOTE_ENVIRONMENT_ID.to_string(),
+            cwd: remote_cwd.clone(),
+        },
+    ];
+
+    let function_file_name = "remote-function-target.txt";
+    let function_local_path = test.cwd.path().join(function_file_name);
+    let function_remote_path = remote_cwd.join(function_file_name);
+    let function_call_id = "apply-patch-remote-function";
+    let function_patch = format!(
+        r#"*** Begin Patch
+*** Add File: {function_file_name}
++patched via remote function
+*** End Patch"#
+    );
+    let function_arguments = serde_json::to_string(&json!({
+        "input": function_patch,
+        "environment_id": REMOTE_ENVIRONMENT_ID,
+    }))?;
+
+    responses::mount_sse_once(
+        &server,
+        sse(vec![
+            ev_response_created("resp-1"),
+            ev_function_call(function_call_id, "apply_patch", &function_arguments),
+            ev_completed("resp-1"),
+        ]),
+    )
+    .await;
+    let function_output_mock = responses::mount_sse_once(
+        &server,
+        sse(vec![
+            ev_assistant_message("msg-1", "function patch complete"),
+            ev_completed("resp-2"),
+        ]),
+    )
+    .await;
+
+    test.submit_turn_with_environments(
+        "apply the patch to the remote environment via function arguments",
+        Some(turn_environments.clone()),
+    )
+    .await?;
+
+    assert!(
+        !function_local_path.exists(),
+        "function-call targeted patch should not write locally"
+    );
+    let function_remote_contents = test.fs().read_file(&function_remote_path, None).await?;
+    assert_eq!(
+        String::from_utf8(function_remote_contents)?,
+        "patched via remote function\n"
+    );
+
+    let (function_output_text, function_success_flag) =
+        call_output(&function_output_mock.single_request(), function_call_id);
+    assert!(
+        function_output_text.contains("Success."),
+        "expected success output for remote function apply_patch, got {function_output_text:?}"
+    );
+    if let Some(function_success_flag) = function_success_flag {
+        assert!(function_success_flag, "expected success=true when provided");
+    }
+
+    let freeform_file_name = "remote-freeform-target.txt";
+    let freeform_local_path = test.cwd.path().join(freeform_file_name);
+    let freeform_remote_path = remote_cwd.join(freeform_file_name);
+    let freeform_call_id = "apply-patch-remote-freeform";
+    let freeform_patch = format!(
+        r#"*** Begin Patch
+*** Environment ID: {REMOTE_ENVIRONMENT_ID}
+*** Add File: {freeform_file_name}
++patched via remote freeform
+*** End Patch"#
+    );
+
+    responses::mount_sse_once(
+        &server,
+        sse(vec![
+            ev_response_created("resp-3"),
+            ev_apply_patch_custom_tool_call(freeform_call_id, &freeform_patch),
+            ev_completed("resp-3"),
+        ]),
+    )
+    .await;
+    let freeform_output_mock = responses::mount_sse_once(
+        &server,
+        sse(vec![
+            ev_assistant_message("msg-2", "freeform patch complete"),
+            ev_completed("resp-4"),
+        ]),
+    )
+    .await;
+
+    test.submit_turn_with_environments(
+        "apply the patch to the remote environment via freeform header",
+        Some(turn_environments),
+    )
+    .await?;
+
+    assert!(
+        !freeform_local_path.exists(),
+        "freeform targeted patch should not write locally"
+    );
+    let freeform_remote_contents = test.fs().read_file(&freeform_remote_path, None).await?;
+    assert_eq!(
+        String::from_utf8(freeform_remote_contents)?,
+        "patched via remote freeform\n"
+    );
+
+    let freeform_output = freeform_output_mock
+        .single_request()
+        .custom_tool_call_output(freeform_call_id);
+    assert_eq!(
+        freeform_output.get("call_id").and_then(Value::as_str),
+        Some(freeform_call_id)
+    );
+    let freeform_output_text = freeform_output
+        .get("output")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    assert!(
+        freeform_output_text.contains("Success."),
+        "expected success output for remote freeform apply_patch, got {freeform_output_text:?}"
     );
 
     Ok(())

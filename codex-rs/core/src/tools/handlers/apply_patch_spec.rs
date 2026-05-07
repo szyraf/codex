@@ -8,6 +8,9 @@ use serde::Serialize;
 use std::collections::BTreeMap;
 
 const APPLY_PATCH_LARK_GRAMMAR: &str = include_str!("apply_patch.lark");
+const APPLY_PATCH_WITH_ENV_START: &str = "start: begin_patch environment_id? hunk+ end_patch";
+const APPLY_PATCH_STRICT_START: &str = "start: begin_patch hunk+ end_patch";
+const APPLY_PATCH_ENVIRONMENT_RULE: &str = "environment_id: \"*** Environment ID: \" /(.+)/ LF\n";
 
 const APPLY_PATCH_JSON_TOOL_DESCRIPTION: &str = r#"Use the `apply_patch` tool to edit files.
 Your patch language is a stripped‑down, file‑oriented diff format designed to be easy to parse and safe to apply. You can think of it as a high‑level envelope:
@@ -78,38 +81,64 @@ It is important to remember:
 - File references can only be relative, NEVER ABSOLUTE.
 "#;
 
+const APPLY_PATCH_JSON_TOOL_MULTI_ENVIRONMENT_SUFFIX: &str = r#"
+
+When multiple environments are available, you may target a non-default environment by setting the `environment_id` function parameter. If the patch body also includes a `*** Environment ID: ...` header, it must match the `environment_id` parameter.
+"#;
+
 /// TODO(dylan): deprecate once we get rid of json tool
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ApplyPatchToolArgs {
     pub input: String,
+    pub environment_id: Option<String>,
 }
 
 /// Returns a custom tool that can be used to edit files. Well-suited for GPT-5 models
 /// https://platform.openai.com/docs/guides/function-calling#custom-tools
-pub fn create_apply_patch_freeform_tool() -> ToolSpec {
+pub fn create_apply_patch_freeform_tool(multi_environment: bool) -> ToolSpec {
     ToolSpec::Freeform(FreeformTool {
         name: "apply_patch".to_string(),
         description: "Use the `apply_patch` tool to edit files. This is a FREEFORM tool, so do not wrap the patch in JSON.".to_string(),
         format: FreeformToolFormat {
             r#type: "grammar".to_string(),
             syntax: "lark".to_string(),
-            definition: APPLY_PATCH_LARK_GRAMMAR.to_string(),
+            definition: if multi_environment {
+                APPLY_PATCH_LARK_GRAMMAR.to_string()
+            } else {
+                APPLY_PATCH_LARK_GRAMMAR
+                    .replace(APPLY_PATCH_WITH_ENV_START, APPLY_PATCH_STRICT_START)
+                    .replace(APPLY_PATCH_ENVIRONMENT_RULE, "")
+            },
         },
     })
 }
 
 /// Returns a json tool that can be used to edit files. Should only be used with gpt-oss models
-pub fn create_apply_patch_json_tool() -> ToolSpec {
-    let properties = BTreeMap::from([(
+pub fn create_apply_patch_json_tool(multi_environment: bool) -> ToolSpec {
+    let mut properties = BTreeMap::from([(
         "input".to_string(),
         JsonSchema::string(Some(
             "The entire contents of the apply_patch command".to_string(),
         )),
     )]);
+    if multi_environment {
+        properties.insert(
+            "environment_id".to_string(),
+            JsonSchema::string(Some(
+                "Optional environment id to target for this patch".to_string(),
+            )),
+        );
+    }
 
     ToolSpec::Function(ResponsesApiTool {
         name: "apply_patch".to_string(),
-        description: APPLY_PATCH_JSON_TOOL_DESCRIPTION.to_string(),
+        description: if multi_environment {
+            format!(
+                "{APPLY_PATCH_JSON_TOOL_DESCRIPTION}{APPLY_PATCH_JSON_TOOL_MULTI_ENVIRONMENT_SUFFIX}"
+            )
+        } else {
+            APPLY_PATCH_JSON_TOOL_DESCRIPTION.to_string()
+        },
         strict: false,
         defer_loading: None,
         parameters: JsonSchema::object(

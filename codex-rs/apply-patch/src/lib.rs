@@ -19,8 +19,10 @@ use codex_utils_absolute_path::AbsolutePathBuf;
 pub use parser::Hunk;
 pub use parser::ParseError;
 use parser::ParseError::*;
+pub use parser::ParseOptions;
 pub use parser::UpdateFileChunk;
 pub use parser::parse_patch;
+pub use parser::parse_patch_with_options;
 use similar::TextDiff;
 pub use streaming_parser::StreamingPatchParser;
 use thiserror::Error;
@@ -96,6 +98,7 @@ impl PartialEq for IoError {
 pub struct ApplyPatchArgs {
     pub patch: String,
     pub hunks: Vec<Hunk>,
+    pub environment_id: Option<String>,
     pub workdir: Option<String>,
 }
 
@@ -146,6 +149,18 @@ pub struct ApplyPatchAction {
 }
 
 impl ApplyPatchAction {
+    pub fn new(
+        changes: HashMap<PathBuf, ApplyPatchFileChange>,
+        patch: String,
+        cwd: AbsolutePathBuf,
+    ) -> Self {
+        Self {
+            changes,
+            patch,
+            cwd,
+        }
+    }
+
     pub fn is_empty(&self) -> bool {
         self.changes.is_empty()
     }
@@ -813,6 +828,12 @@ pub struct ApplyPatchFileUpdate {
     unified_diff: String,
     original_content: String,
     content: String,
+}
+
+impl ApplyPatchFileUpdate {
+    pub fn into_parts(self) -> (String, String) {
+        (self.unified_diff, self.content)
+    }
 }
 
 pub async fn unified_diff_from_chunks(

@@ -38,6 +38,7 @@ use crate::tools::sandboxing::ToolCtx;
 use codex_apply_patch::ApplyPatchAction;
 use codex_apply_patch::ApplyPatchFileChange;
 use codex_apply_patch::Hunk;
+use codex_apply_patch::ParseOptions;
 use codex_apply_patch::StreamingPatchParser;
 use codex_exec_server::ExecutorFileSystem;
 use codex_features::Feature;
@@ -50,6 +51,7 @@ use codex_protocol::protocol::PatchApplyUpdatedEvent;
 use codex_sandboxing::policy_transforms::effective_file_system_sandbox_policy;
 use codex_sandboxing::policy_transforms::merge_permission_profiles;
 use codex_sandboxing::policy_transforms::normalize_additional_permissions;
+use codex_tools::ToolEnvironmentMode;
 use codex_tools::ToolName;
 use codex_tools::ToolSpec;
 use codex_utils_absolute_path::AbsolutePathBuf;
@@ -57,21 +59,24 @@ use codex_utils_absolute_path::AbsolutePathBuf;
 const APPLY_PATCH_ARGUMENT_DIFF_BUFFER_INTERVAL: Duration = Duration::from_millis(500);
 
 pub struct ApplyPatchHandler {
-    options: ApplyPatchToolType,
+    tool_type: ApplyPatchToolType,
+    multi_environment: bool,
 }
 
 impl Default for ApplyPatchHandler {
     fn default() -> Self {
         Self {
-            options: ApplyPatchToolType::Freeform,
+            tool_type: ApplyPatchToolType::Freeform,
+            multi_environment: false,
         }
     }
 }
 
 impl ApplyPatchHandler {
-    pub(crate) fn new(apply_patch_tool_type: ApplyPatchToolType) -> Self {
+    pub(crate) fn new(apply_patch_tool_type: ApplyPatchToolType, multi_environment: bool) -> Self {
         Self {
-            options: apply_patch_tool_type,
+            tool_type: apply_patch_tool_type,
+            multi_environment,
         }
     }
 }
@@ -93,6 +98,11 @@ impl ToolArgumentDiffConsumer for ApplyPatchArgumentDiffConsumer {
         if !turn.features.enabled(Feature::ApplyPatchStreamingEvents) {
             return None;
         }
+        let allow_environment_id = matches!(
+            turn.tools_config.environment_mode,
+            ToolEnvironmentMode::Multiple
+        );
+        self.parser.set_allow_environment_id(allow_environment_id);
 
         self.push_delta(call_id, diff)
             .map(EventMsg::PatchApplyUpdated)
@@ -278,10 +288,67 @@ fn apply_patch_payload_command(payload: &ToolPayload) -> Option<String> {
     }
 }
 
+fn reconcile_environment_id(
+    parsed_environment_id: Option<&str>,
+    function_environment_id: Option<&str>,
+    allow_environment_id: bool,
+) -> Result<Option<String>, FunctionCallError> {
+    if let Some(environment_id) = function_environment_id
+        && environment_id.trim().is_empty()
+    {
+        return Err(FunctionCallError::RespondToModel(
+            "apply_patch environment_id cannot be empty".to_string(),
+        ));
+    }
+    if !allow_environment_id
+        && (parsed_environment_id.is_some() || function_environment_id.is_some())
+    {
+        return Err(FunctionCallError::RespondToModel(
+            "apply_patch environment selection is unavailable for this turn".to_string(),
+        ));
+    }
+
+    match (parsed_environment_id, function_environment_id) {
+        (Some(parsed), Some(function)) if parsed != function => {
+            Err(FunctionCallError::RespondToModel(format!(
+                "apply_patch environment_id mismatch: patch header requested `{parsed}` but tool arguments requested `{function}`"
+            )))
+        }
+        (Some(environment_id), _) | (_, Some(environment_id)) => {
+            Ok(Some(environment_id.to_string()))
+        }
+        (None, None) => Ok(None),
+    }
+}
+
+fn select_patch_environment<'a>(
+    turn: &'a TurnContext,
+    requested_environment_id: Option<&str>,
+) -> Result<&'a crate::session::turn_context::TurnEnvironment, FunctionCallError> {
+    match requested_environment_id {
+        Some(environment_id) => turn
+            .environments
+            .turn_environments
+            .iter()
+            .find(|environment| environment.environment_id == environment_id)
+            .ok_or_else(|| {
+                FunctionCallError::RespondToModel(format!(
+                    "unknown turn environment id `{environment_id}`"
+                ))
+            }),
+        None => turn.environments.primary().ok_or_else(|| {
+            FunctionCallError::RespondToModel(
+                "apply_patch is unavailable in this session".to_string(),
+            )
+        }),
+    }
+}
+
 async fn effective_patch_permissions(
     session: &Session,
     turn: &TurnContext,
     action: &ApplyPatchAction,
+    sandbox_cwd: &AbsolutePathBuf,
 ) -> (
     Vec<AbsolutePathBuf>,
     crate::tools::handlers::EffectiveAdditionalPermissions,
@@ -299,9 +366,9 @@ async fn effective_patch_permissions(
     );
     let effective_additional_permissions = apply_granted_turn_permissions(
         session,
-        turn.cwd.as_path(),
+        sandbox_cwd.as_path(),
         crate::sandboxing::SandboxPermissions::UseDefault,
-        write_permissions_for_paths(&file_paths, &file_system_sandbox_policy, &turn.cwd),
+        write_permissions_for_paths(&file_paths, &file_system_sandbox_policy, sandbox_cwd),
     )
     .await;
 
@@ -320,9 +387,11 @@ impl ToolHandler for ApplyPatchHandler {
     }
 
     fn spec(&self) -> Option<ToolSpec> {
-        Some(match self.options {
-            ApplyPatchToolType::Freeform => create_apply_patch_freeform_tool(),
-            ApplyPatchToolType::Function => create_apply_patch_json_tool(),
+        Some(match self.tool_type {
+            ApplyPatchToolType::Freeform => {
+                create_apply_patch_freeform_tool(self.multi_environment)
+            }
+            ApplyPatchToolType::Function => create_apply_patch_json_tool(self.multi_environment),
         })
     }
 
@@ -380,122 +449,154 @@ impl ToolHandler for ApplyPatchHandler {
             ..
         } = invocation;
 
-        let patch_input = match payload {
+        let (patch_input, function_environment_id) = match payload {
             ToolPayload::Function { arguments } => {
                 let args: ApplyPatchToolArgs = parse_arguments(&arguments)?;
-                args.input
+                (args.input, args.environment_id)
             }
-            ToolPayload::Custom { input } => input,
+            ToolPayload::Custom { input } => (input, None),
             _ => {
                 return Err(FunctionCallError::RespondToModel(
                     "apply_patch handler received unsupported payload".to_string(),
                 ));
             }
         };
-
-        // Re-parse and verify the patch so we can compute changes and approval.
-        // Avoid building temporary ExecParams/command vectors; derive directly from inputs.
-        let cwd = turn.cwd.clone();
-        let command = vec!["apply_patch".to_string(), patch_input.clone()];
-        let Some(turn_environment) = turn.environments.primary() else {
-            return Err(FunctionCallError::RespondToModel(
-                "apply_patch is unavailable in this session".to_string(),
-            ));
-        };
-        let fs = turn_environment.environment.get_filesystem();
-        let sandbox = turn_environment
-            .environment
-            .is_remote()
-            .then(|| turn.file_system_sandbox_context(/*additional_permissions*/ None));
-        match codex_apply_patch::maybe_parse_apply_patch_verified(
-            &command,
-            &cwd,
-            fs.as_ref(),
-            sandbox.as_ref(),
+        let allow_environment_id = matches!(
+            turn.tools_config.environment_mode,
+            ToolEnvironmentMode::Multiple
+        );
+        let args = codex_apply_patch::parse_patch_with_options(
+            &patch_input,
+            ParseOptions {
+                allow_environment_id,
+            },
         )
-        .await
-        {
-            codex_apply_patch::MaybeApplyPatchVerified::Body(changes) => {
-                let (file_paths, effective_additional_permissions, file_system_sandbox_policy) =
-                    effective_patch_permissions(session.as_ref(), turn.as_ref(), &changes).await;
-                match apply_patch::apply_patch(turn.as_ref(), &file_system_sandbox_policy, changes)
-                    .await
-                {
-                    InternalApplyPatchInvocation::Output(item) => {
-                        let content = item?;
-                        Ok(ApplyPatchToolOutput::from_text(content))
-                    }
-                    InternalApplyPatchInvocation::DelegateToRuntime(apply) => {
-                        let changes = convert_apply_patch_to_protocol(&apply.action);
-                        let emitter =
-                            ToolEmitter::apply_patch(changes.clone(), apply.auto_approved);
-                        let event_ctx = ToolEventCtx::new(
-                            session.as_ref(),
-                            turn.as_ref(),
-                            &call_id,
-                            Some(&tracker),
-                        );
-                        emitter.begin(event_ctx).await;
-
-                        let req = ApplyPatchRequest {
-                            action: apply.action,
-                            file_paths,
-                            changes,
-                            exec_approval_requirement: apply.exec_approval_requirement,
-                            additional_permissions: effective_additional_permissions
-                                .additional_permissions,
-                            permissions_preapproved: effective_additional_permissions
-                                .permissions_preapproved,
-                        };
-
-                        let mut orchestrator = ToolOrchestrator::new();
-                        let mut runtime = ApplyPatchRuntime::new();
-                        let tool_ctx = ToolCtx {
-                            session: session.clone(),
-                            turn: turn.clone(),
-                            call_id: call_id.clone(),
-                            tool_name: tool_name.display(),
-                        };
-                        let out = orchestrator
-                            .run(
-                                &mut runtime,
-                                &req,
-                                &tool_ctx,
-                                turn.as_ref(),
-                                turn.approval_policy.value(),
-                            )
+        .map_err(|err| {
+            FunctionCallError::RespondToModel(format!(
+                "apply_patch verification failed: {}",
+                codex_apply_patch::ApplyPatchError::from(err)
+            ))
+        })?;
+        let requested_environment_id = reconcile_environment_id(
+            args.environment_id.as_deref(),
+            function_environment_id.as_deref(),
+            allow_environment_id,
+        )?;
+        let selected_environment =
+            select_patch_environment(turn.as_ref(), requested_environment_id.as_deref())?;
+        let fs = selected_environment.environment.get_filesystem();
+        let sandbox = selected_environment.environment.is_remote().then(|| {
+            turn.file_system_sandbox_context_for_cwd(
+                selected_environment.cwd.clone(),
+                /*additional_permissions*/ None,
+            )
+        });
+        let codex_apply_patch::ApplyPatchArgs {
+            patch,
+            hunks,
+            environment_id: _,
+            workdir,
+        } = args;
+        let effective_cwd = workdir
+            .as_ref()
+            .map(|dir| selected_environment.cwd.join(Path::new(dir)))
+            .unwrap_or_else(|| selected_environment.cwd.clone());
+        let mut change_map = HashMap::new();
+        for hunk in hunks {
+            let path = hunk.resolve_path(&effective_cwd);
+            let change = match hunk {
+                Hunk::AddFile { contents, .. } => ApplyPatchFileChange::Add { content: contents },
+                Hunk::DeleteFile { .. } => {
+                    let content =
+                        fs.read_file_text(&path, sandbox.as_ref())
                             .await
-                            .map(|result| result.output);
-                        let (out, delta) = match out {
-                            Ok(output) => (Ok(output.exec_output), Some(output.delta)),
-                            Err(error) => (Err(error), Some(runtime.committed_delta().clone())),
-                        };
-                        let event_ctx = ToolEventCtx::new(
-                            session.as_ref(),
-                            turn.as_ref(),
-                            &call_id,
-                            Some(&tracker),
-                        );
-                        let content = emitter.finish(event_ctx, out, delta.as_ref()).await?;
-                        Ok(ApplyPatchToolOutput::from_text(content))
+                            .map_err(|source| {
+                                FunctionCallError::RespondToModel(format!(
+                                    "apply_patch verification failed: Failed to read {}: {source}",
+                                    path.display()
+                                ))
+                            })?;
+                    ApplyPatchFileChange::Delete { content }
+                }
+                Hunk::UpdateFile {
+                    move_path, chunks, ..
+                } => {
+                    let update = codex_apply_patch::unified_diff_from_chunks(
+                        &path,
+                        &chunks,
+                        fs.as_ref(),
+                        sandbox.as_ref(),
+                    )
+                    .await
+                    .map_err(|err| {
+                        FunctionCallError::RespondToModel(format!(
+                            "apply_patch verification failed: {err}"
+                        ))
+                    })?;
+                    let (unified_diff, new_content) = update.into_parts();
+                    ApplyPatchFileChange::Update {
+                        unified_diff,
+                        move_path: move_path
+                            .map(|move_path| effective_cwd.join(move_path).into_path_buf()),
+                        new_content,
                     }
                 }
+            };
+            change_map.insert(path.into_path_buf(), change);
+        }
+        let changes = ApplyPatchAction::new(change_map, patch, effective_cwd);
+        let (file_paths, effective_additional_permissions, file_system_sandbox_policy) =
+            effective_patch_permissions(session.as_ref(), turn.as_ref(), &changes, &changes.cwd)
+                .await;
+        match apply_patch::apply_patch(turn.as_ref(), &file_system_sandbox_policy, changes).await {
+            InternalApplyPatchInvocation::Output(item) => {
+                let content = item?;
+                Ok(ApplyPatchToolOutput::from_text(content))
             }
-            codex_apply_patch::MaybeApplyPatchVerified::CorrectnessError(parse_error) => {
-                Err(FunctionCallError::RespondToModel(format!(
-                    "apply_patch verification failed: {parse_error}"
-                )))
-            }
-            codex_apply_patch::MaybeApplyPatchVerified::ShellParseError(error) => {
-                tracing::trace!("Failed to parse apply_patch input, {error:?}");
-                Err(FunctionCallError::RespondToModel(
-                    "apply_patch handler received invalid patch input".to_string(),
-                ))
-            }
-            codex_apply_patch::MaybeApplyPatchVerified::NotApplyPatch => {
-                Err(FunctionCallError::RespondToModel(
-                    "apply_patch handler received non-apply_patch input".to_string(),
-                ))
+            InternalApplyPatchInvocation::DelegateToRuntime(apply) => {
+                let changes = convert_apply_patch_to_protocol(&apply.action);
+                let emitter = ToolEmitter::apply_patch(changes.clone(), apply.auto_approved);
+                let event_ctx =
+                    ToolEventCtx::new(session.as_ref(), turn.as_ref(), &call_id, Some(&tracker));
+                emitter.begin(event_ctx).await;
+
+                let req = ApplyPatchRequest {
+                    action: apply.action,
+                    environment_id: selected_environment.environment_id.clone(),
+                    file_paths,
+                    changes,
+                    exec_approval_requirement: apply.exec_approval_requirement,
+                    additional_permissions: effective_additional_permissions.additional_permissions,
+                    permissions_preapproved: effective_additional_permissions
+                        .permissions_preapproved,
+                };
+
+                let mut orchestrator = ToolOrchestrator::new();
+                let mut runtime = ApplyPatchRuntime::new();
+                let tool_ctx = ToolCtx {
+                    session: session.clone(),
+                    turn: turn.clone(),
+                    call_id: call_id.clone(),
+                    tool_name: tool_name.display(),
+                };
+                let out = orchestrator
+                    .run(
+                        &mut runtime,
+                        &req,
+                        &tool_ctx,
+                        turn.as_ref(),
+                        turn.approval_policy.value(),
+                    )
+                    .await
+                    .map(|result| result.output);
+                let event_ctx =
+                    ToolEventCtx::new(session.as_ref(), turn.as_ref(), &call_id, Some(&tracker));
+                let (out, delta) = match out {
+                    Ok(output) => (Ok(output.exec_output), Some(output.delta)),
+                    Err(error) => (Err(error), Some(runtime.committed_delta().clone())),
+                };
+                let content = emitter.finish(event_ctx, out, delta.as_ref()).await?;
+                Ok(ApplyPatchToolOutput::from_text(content))
             }
         }
     }
@@ -530,7 +631,13 @@ pub(crate) async fn intercept_apply_patch(
                 )
                 .await;
             let (approval_keys, effective_additional_permissions, file_system_sandbox_policy) =
-                effective_patch_permissions(session.as_ref(), turn.as_ref(), &changes).await;
+                effective_patch_permissions(
+                    session.as_ref(),
+                    turn.as_ref(),
+                    &changes,
+                    &changes.cwd,
+                )
+                .await;
             match apply_patch::apply_patch(turn.as_ref(), &file_system_sandbox_policy, changes)
                 .await
             {
@@ -551,6 +658,11 @@ pub(crate) async fn intercept_apply_patch(
 
                     let req = ApplyPatchRequest {
                         action: apply.action,
+                        environment_id: turn
+                            .environments
+                            .primary()
+                            .map(|environment| environment.environment_id.clone())
+                            .unwrap_or_default(),
                         file_paths: approval_keys,
                         changes,
                         exec_approval_requirement: apply.exec_approval_requirement,

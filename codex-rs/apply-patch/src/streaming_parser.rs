@@ -6,6 +6,7 @@ use crate::parser::CHANGE_CONTEXT_MARKER;
 use crate::parser::DELETE_FILE_MARKER;
 use crate::parser::EMPTY_CHANGE_CONTEXT_MARKER;
 use crate::parser::END_PATCH_MARKER;
+use crate::parser::ENVIRONMENT_ID_MARKER;
 use crate::parser::EOF_MARKER;
 use crate::parser::Hunk;
 use crate::parser::MOVE_TO_MARKER;
@@ -18,6 +19,8 @@ use ParseError::*;
 
 #[derive(Debug, Default, Clone)]
 pub struct StreamingPatchParser {
+    allow_environment_id: bool,
+    saw_environment_id: bool,
     line_buffer: String,
     state: StreamingParserState,
     line_number: usize,
@@ -43,6 +46,10 @@ enum StreamingParserMode {
 }
 
 impl StreamingPatchParser {
+    pub fn set_allow_environment_id(&mut self, allow_environment_id: bool) {
+        self.allow_environment_id = allow_environment_id;
+    }
+
     fn ensure_update_hunk_is_not_empty(&self, line: &str) -> Result<(), ParseError> {
         if let Some(UpdateFile { path, chunks, .. }) = self.state.hunks.last() {
             if chunks.is_empty()
@@ -161,6 +168,18 @@ impl StreamingPatchParser {
                 ))
             }
             StreamingParserMode::StartedPatch => {
+                if self.allow_environment_id
+                    && !self.saw_environment_id
+                    && let Some(environment_id) = trimmed.strip_prefix(ENVIRONMENT_ID_MARKER)
+                {
+                    if environment_id.trim().is_empty() {
+                        return Err(InvalidPatchError(
+                            "Environment ID cannot be empty".to_string(),
+                        ));
+                    }
+                    self.saw_environment_id = true;
+                    return Ok(());
+                }
                 if self.handle_hunk_headers_and_end_patch(trimmed)? {
                     return Ok(());
                 }

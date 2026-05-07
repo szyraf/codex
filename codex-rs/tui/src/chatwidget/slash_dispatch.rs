@@ -430,11 +430,17 @@ impl ChatWidget {
                 use crate::approval_events::ApplyPatchApprovalRequestEvent;
                 use crate::diff_model::FileChange;
 
+                let Ok(cwd) = std::env::temp_dir().try_into() else {
+                    self.add_error_message("Temp dir is not absolute.".to_string());
+                    return;
+                };
                 self.on_apply_patch_approval_request(
                     "1".to_string(),
                     ApplyPatchApprovalRequestEvent {
                         call_id: "1".to_string(),
                         turn_id: "turn-1".to_string(),
+                        environment_id: "local".to_string(),
+                        cwd,
                         changes: HashMap::from([
                             (
                                 PathBuf::from("/tmp/test.txt"),

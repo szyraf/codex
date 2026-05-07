@@ -1621,10 +1621,13 @@ fn exec_approval_request_from_params(
 
 fn patch_approval_request_from_params(
     params: FileChangeRequestApprovalParams,
+    fallback_cwd: &AbsolutePathBuf,
 ) -> ApplyPatchApprovalRequestEvent {
     ApplyPatchApprovalRequestEvent {
         call_id: params.item_id,
         turn_id: params.turn_id,
+        environment_id: String::new(),
+        cwd: fallback_cwd.clone(),
         changes: HashMap::new(),
         reason: params.reason,
         grant_root: params.grant_root,
@@ -4544,15 +4547,16 @@ impl ChatWidget {
             thread_id: self.thread_id.unwrap_or_default(),
             thread_label: None,
             id: ev.call_id,
+            environment_id: (!ev.environment_id.is_empty()).then_some(ev.environment_id.clone()),
             reason: ev.reason,
             changes: ev.changes.clone(),
-            cwd: self.config.cwd.clone(),
+            cwd: ev.cwd.clone(),
         };
         self.bottom_pane
             .push_approval_request(request, &self.config.features);
         self.request_redraw();
         self.notify(Notification::EditApprovalRequested {
-            cwd: self.config.cwd.to_path_buf(),
+            cwd: ev.cwd.to_path_buf(),
             changes: ev.changes.keys().cloned().collect(),
         });
     }
@@ -6189,9 +6193,10 @@ impl ChatWidget {
                 );
             }
             ServerRequest::FileChangeRequestApproval { params, .. } => {
+                let fallback_cwd = self.config.cwd.clone();
                 self.on_apply_patch_approval_request(
                     id,
-                    patch_approval_request_from_params(params),
+                    patch_approval_request_from_params(params, &fallback_cwd),
                 );
             }
             ServerRequest::McpServerElicitationRequest { request_id, params } => {

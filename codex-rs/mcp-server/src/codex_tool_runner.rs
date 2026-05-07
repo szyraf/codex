@@ -278,6 +278,8 @@ async fn run_codex_tool_session_inner(
                     EventMsg::ApplyPatchApprovalRequest(ApplyPatchApprovalRequestEvent {
                         call_id,
                         turn_id: _,
+                        environment_id: _,
+                        cwd: _,
                         reason,
                         grant_root,
                         changes,

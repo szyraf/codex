@@ -6,6 +6,7 @@
 use crate::exec::is_likely_sandbox_denied;
 use crate::guardian::GuardianApprovalRequest;
 use crate::guardian::review_approval_request;
+use crate::session::PatchApprovalRequest;
 use crate::tools::hook_names::HookToolName;
 use crate::tools::sandboxing::Approvable;
 use crate::tools::sandboxing::ApprovalCtx;
@@ -36,9 +37,16 @@ use futures::future::BoxFuture;
 use std::path::PathBuf;
 use std::time::Instant;
 
+#[derive(serde::Serialize, Clone, Debug, Eq, PartialEq, Hash)]
+pub(crate) struct ApplyPatchApprovalKey {
+    environment_id: String,
+    file_path: AbsolutePathBuf,
+}
+
 #[derive(Debug)]
 pub struct ApplyPatchRequest {
     pub action: ApplyPatchAction,
+    pub environment_id: String,
     pub file_paths: Vec<AbsolutePathBuf>,
     pub changes: std::collections::HashMap<PathBuf, FileChange>,
     pub exec_approval_requirement: ExecApprovalRequirement,
@@ -72,6 +80,7 @@ impl ApplyPatchRuntime {
     ) -> GuardianApprovalRequest {
         GuardianApprovalRequest::ApplyPatch {
             id: call_id.to_string(),
+            environment_id: req.environment_id.clone(),
             cwd: req.action.cwd.clone(),
             files: req.file_paths.clone(),
             patch: req.action.patch.clone(),
@@ -90,7 +99,7 @@ impl ApplyPatchRuntime {
             effective_permission_profile(attempt.permissions, req.additional_permissions.as_ref());
         Some(FileSystemSandboxContext {
             permissions,
-            cwd: Some(attempt.sandbox_cwd.clone()),
+            cwd: Some(req.action.cwd.clone()),
             windows_sandbox_level: attempt.windows_sandbox_level,
             windows_sandbox_private_desktop: attempt.windows_sandbox_private_desktop,
             use_legacy_landlock: attempt.use_legacy_landlock,
@@ -108,10 +117,16 @@ impl Sandboxable for ApplyPatchRuntime {
 }
 
 impl Approvable<ApplyPatchRequest> for ApplyPatchRuntime {
-    type ApprovalKey = AbsolutePathBuf;
+    type ApprovalKey = ApplyPatchApprovalKey;
 
     fn approval_keys(&self, req: &ApplyPatchRequest) -> Vec<Self::ApprovalKey> {
-        req.file_paths.clone()
+        req.file_paths
+            .iter()
+            .map(|file_path| ApplyPatchApprovalKey {
+                environment_id: req.environment_id.clone(),
+                file_path: file_path.clone(),
+            })
+            .collect()
     }
 
     fn start_approval_async<'a>(
@@ -139,10 +154,14 @@ impl Approvable<ApplyPatchRequest> for ApplyPatchRuntime {
                 let rx_approve = session
                     .request_patch_approval(
                         turn,
-                        call_id,
-                        changes.clone(),
-                        Some(reason),
-                        /*grant_root*/ None,
+                        PatchApprovalRequest {
+                            call_id,
+                            environment_id: req.environment_id.clone(),
+                            cwd: req.action.cwd.clone(),
+                            changes: changes.clone(),
+                            reason: Some(reason),
+                            grant_root: None,
+                        },
                     )
                     .await;
                 return rx_approve.await.unwrap_or_default();
@@ -155,7 +174,15 @@ impl Approvable<ApplyPatchRequest> for ApplyPatchRuntime {
                 || async move {
                     let rx_approve = session
                         .request_patch_approval(
-                            turn, call_id, changes, /*reason*/ None, /*grant_root*/ None,
+                            turn,
+                            PatchApprovalRequest {
+                                call_id,
+                                environment_id: req.environment_id.clone(),
+                                cwd: req.action.cwd.clone(),
+                                changes,
+                                reason: None,
+                                grant_root: None,
+                            },
                         )
                         .await;
                     rx_approve.await.unwrap_or_default()
@@ -192,7 +219,10 @@ impl Approvable<ApplyPatchRequest> for ApplyPatchRuntime {
     ) -> Option<PermissionRequestPayload> {
         Some(PermissionRequestPayload {
             tool_name: HookToolName::apply_patch(),
-            tool_input: serde_json::json!({ "command": req.action.patch }),
+            tool_input: serde_json::json!({
+                "command": req.action.patch.clone(),
+                "environment_id": req.environment_id.clone(),
+            }),
         })
     }
 }
@@ -204,9 +234,18 @@ impl ToolRuntime<ApplyPatchRequest, ApplyPatchRuntimeOutput> for ApplyPatchRunti
         attempt: &SandboxAttempt<'_>,
         ctx: &ToolCtx,
     ) -> Result<ApplyPatchRuntimeOutput, ToolError> {
-        let turn_environment = ctx.turn.environments.primary().ok_or_else(|| {
-            ToolError::Rejected("apply_patch is unavailable in this session".to_string())
-        })?;
+        let turn_environment = ctx
+            .turn
+            .environments
+            .turn_environments
+            .iter()
+            .find(|environment| environment.environment_id == req.environment_id)
+            .ok_or_else(|| {
+                ToolError::Rejected(format!(
+                    "apply_patch environment `{}` is unavailable in this session",
+                    req.environment_id
+                ))
+            })?;
         let started_at = Instant::now();
         let fs = turn_environment.environment.get_filesystem();
         let sandbox = Self::file_system_sandbox_context_for_attempt(req, attempt);

@@ -111,6 +111,9 @@ pub(crate) struct ApplyPatchApprovalRequestEvent {
     pub(crate) call_id: String,
     #[serde(default)]
     pub(crate) turn_id: String,
+    #[serde(default)]
+    pub(crate) environment_id: String,
+    pub(crate) cwd: AbsolutePathBuf,
     pub(crate) changes: HashMap<PathBuf, FileChange>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) reason: Option<String>,

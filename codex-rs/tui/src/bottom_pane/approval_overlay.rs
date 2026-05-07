@@ -90,6 +90,7 @@ pub(crate) enum ApprovalRequest {
         thread_id: ThreadId,
         thread_label: Option<String>,
         id: String,
+        environment_id: Option<String>,
         reason: Option<String>,
         cwd: AbsolutePathBuf,
         changes: HashMap<PathBuf, FileChange>,
@@ -692,6 +693,7 @@ fn build_header(request: &ApprovalRequest) -> Box<dyn Renderable> {
         }
         ApprovalRequest::ApplyPatch {
             thread_label,
+            environment_id,
             reason,
             ..
         } => {
@@ -715,6 +717,15 @@ fn build_header(request: &ApprovalRequest) -> Box<dyn Renderable> {
                     ]))
                     .wrap(Wrap { trim: false }),
                 ));
+            }
+            if let Some(environment_id) = environment_id {
+                if !header.is_empty() {
+                    header.push(Box::new(Line::from("")));
+                }
+                header.push(Box::new(Line::from(vec![
+                    "Environment: ".into(),
+                    environment_id.clone().bold(),
+                ])));
             }
             Box::new(ColumnRenderable::with(header))
         }
@@ -1979,6 +1990,7 @@ mod tests {
             thread_id: ThreadId::new(),
             thread_label: Some("Banach [worker]".to_string()),
             id: "test".to_string(),
+            environment_id: None,
             reason: None,
             cwd: absolute_path("/tmp"),
             changes,

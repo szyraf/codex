@@ -260,8 +260,10 @@ pub fn build_tool_registry_builder(
     if config.environment_mode.has_environment()
         && let Some(apply_patch_tool_type) = &config.apply_patch_tool_type
     {
+        let multi_environment = matches!(config.environment_mode, ToolEnvironmentMode::Multiple);
         builder.register_handler(Arc::new(ApplyPatchHandler::new(
             apply_patch_tool_type.clone(),
+            multi_environment,
         )));
     }
 

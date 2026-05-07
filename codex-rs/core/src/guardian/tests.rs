@@ -686,6 +686,7 @@ fn format_guardian_action_pretty_truncates_large_string_fields() -> serde_json::
     let patch = "line\n".repeat(100_000);
     let action = GuardianApprovalRequest::ApplyPatch {
         id: "patch-1".to_string(),
+        environment_id: "local".to_string(),
         cwd: test_path_buf("/tmp").abs(),
         files: Vec::new(),
         patch: patch.clone(),
@@ -705,6 +706,7 @@ fn format_guardian_action_pretty_reports_no_truncation_for_small_payload() -> se
 {
     let action = GuardianApprovalRequest::ApplyPatch {
         id: "patch-1".to_string(),
+        environment_id: "local".to_string(),
         cwd: test_path_buf("/tmp").abs(),
         files: Vec::new(),
         patch: "line\n".to_string(),
@@ -877,6 +879,7 @@ fn guardian_assessment_action_redacts_apply_patch_patch_text() {
     let file = test_path_buf("/tmp/guardian.txt").abs();
     let action = GuardianApprovalRequest::ApplyPatch {
         id: "patch-1".to_string(),
+        environment_id: "local".to_string(),
         cwd: cwd.clone(),
         files: vec![file.clone()],
         patch: "*** Begin Patch\n*** Update File: guardian.txt\n@@\n+secret\n*** End Patch"
@@ -906,6 +909,7 @@ fn guardian_request_turn_id_prefers_network_access_owner_turn() {
     };
     let apply_patch = GuardianApprovalRequest::ApplyPatch {
         id: "patch-1".to_string(),
+        environment_id: "local".to_string(),
         cwd: test_path_buf("/tmp").abs(),
         files: vec![test_path_buf("/tmp/guardian.txt").abs()],
         patch: "*** Begin Patch\n*** Update File: guardian.txt\n@@\n+hello\n*** End Patch"
@@ -958,6 +962,7 @@ async fn cancelled_guardian_review_emits_terminal_abort_without_warning() {
         "review-cancelled-guardian".to_string(),
         GuardianApprovalRequest::ApplyPatch {
             id: "patch-1".to_string(),
+            environment_id: "local".to_string(),
             cwd: test_path_buf("/tmp").abs(),
             files: vec![test_path_buf("/tmp/guardian.txt").abs()],
             patch: "*** Begin Patch\n*** Update File: guardian.txt\n@@\n+hello\n*** End Patch"

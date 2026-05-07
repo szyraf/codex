@@ -2525,6 +2525,10 @@ mod tests {
             EventMsg::ApplyPatchApprovalRequest(ApplyPatchApprovalRequestEvent {
                 call_id: "patch-call".into(),
                 turn_id: turn_id.to_string(),
+                environment_id: "local".into(),
+                cwd: std::env::temp_dir()
+                    .try_into()
+                    .expect("temp dir should be absolute"),
                 changes: [(
                     PathBuf::from("README.md"),
                     codex_protocol::protocol::FileChange::Add {

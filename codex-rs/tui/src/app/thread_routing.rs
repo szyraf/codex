@@ -249,6 +249,7 @@ impl App {
                     thread_id,
                     thread_label,
                     id: params.item_id.clone(),
+                    environment_id: None,
                     reason: params.reason.clone(),
                     cwd: self
                         .thread_cwd(thread_id)
