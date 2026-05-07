@@ -386,6 +386,7 @@ pub(crate) async fn list_tools_for_client_uncached(
             };
             ToolInfo {
                 server_name: server_name.to_owned(),
+                supports_parallel_tool_calls: false,
                 callable_name,
                 callable_namespace,
                 namespace_description,

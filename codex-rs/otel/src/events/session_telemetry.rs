@@ -902,8 +902,6 @@ impl SessionTelemetry {
         call_id: &str,
         arguments: &str,
         extra_tags: &[(&str, &str)],
-        mcp_server: Option<&str>,
-        mcp_server_origin: Option<&str>,
         f: F,
     ) -> Result<(String, bool), E>
     where
@@ -928,8 +926,6 @@ impl SessionTelemetry {
             success,
             output.as_ref(),
             extra_tags,
-            mcp_server,
-            mcp_server_origin,
         );
 
         result
@@ -943,8 +939,6 @@ impl SessionTelemetry {
             duration_ms = %Duration::ZERO.as_millis(),
             success = %false,
             output = %error,
-            mcp_server = "",
-            mcp_server_origin = "",
         );
         trace_event!(
             self,
@@ -954,7 +948,6 @@ impl SessionTelemetry {
             success = %false,
             output_length = error.len() as i64,
             output_line_count = error.lines().count() as i64,
-            tool_origin = %"builtin",
             error.message = %error,
         );
     }
@@ -969,8 +962,6 @@ impl SessionTelemetry {
         success: bool,
         output: &str,
         extra_tags: &[(&str, &str)],
-        mcp_server: Option<&str>,
-        mcp_server_origin: Option<&str>,
     ) {
         let success_str = if success { "true" } else { "false" };
         let mut tags = Vec::with_capacity(2 + extra_tags.len());
@@ -979,8 +970,6 @@ impl SessionTelemetry {
         tags.extend_from_slice(extra_tags);
         self.counter(TOOL_CALL_COUNT_METRIC, /*inc*/ 1, &tags);
         self.record_duration(TOOL_CALL_DURATION_METRIC, duration, &tags);
-        let mcp_server = mcp_server.unwrap_or("");
-        let mcp_server_origin = mcp_server_origin.unwrap_or("");
         log_event!(
             self,
             event.name = "codex.tool_result",
@@ -990,8 +979,6 @@ impl SessionTelemetry {
             duration_ms = %duration.as_millis(),
             success = %success_str,
             output = %output,
-            mcp_server = %mcp_server,
-            mcp_server_origin = %mcp_server_origin,
         );
         trace_event!(
             self,
@@ -1003,8 +990,6 @@ impl SessionTelemetry {
             arguments_length = arguments.len() as i64,
             output_length = output.len() as i64,
             output_line_count = output.lines().count() as i64,
-            tool_origin = if mcp_server.is_empty() { "builtin" } else { "mcp" },
-            mcp_tool = !mcp_server.is_empty(),
         );
     }
 
