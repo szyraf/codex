@@ -1626,8 +1626,8 @@ fn patch_approval_request_from_params(
     ApplyPatchApprovalRequestEvent {
         call_id: params.item_id,
         turn_id: params.turn_id,
-        environment_id: String::new(),
-        cwd: fallback_cwd.clone(),
+        environment_id: params.environment_id.unwrap_or_default(),
+        cwd: params.cwd.unwrap_or_else(|| fallback_cwd.clone()),
         changes: HashMap::new(),
         reason: params.reason,
         grant_root: params.grant_root,

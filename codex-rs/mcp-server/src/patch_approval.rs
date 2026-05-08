@@ -32,6 +32,10 @@ pub struct PatchApprovalElicitRequestParams {
     pub codex_reason: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub codex_grant_root: Option<PathBuf>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub codex_environment_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub codex_cwd: Option<PathBuf>,
     pub codex_changes: HashMap<PathBuf, FileChange>,
 }
 
@@ -45,6 +49,8 @@ pub(crate) async fn handle_patch_approval_request(
     call_id: String,
     reason: Option<String>,
     grant_root: Option<PathBuf>,
+    environment_id: String,
+    cwd: Option<PathBuf>,
     changes: HashMap<PathBuf, FileChange>,
     outgoing: Arc<OutgoingMessageSender>,
     codex: Arc<CodexThread>,
@@ -58,6 +64,14 @@ pub(crate) async fn handle_patch_approval_request(
     if let Some(r) = &reason {
         message_lines.push(r.clone());
     }
+    let codex_environment_id = (!environment_id.is_empty()).then_some(environment_id);
+    let codex_cwd = cwd;
+    if let Some(environment_id) = codex_environment_id.as_deref() {
+        message_lines.push(format!("Environment: {environment_id}"));
+    }
+    if let Some(cwd) = codex_cwd.as_ref() {
+        message_lines.push(format!("Working directory: {}", cwd.display()));
+    }
     message_lines.push("Allow Codex to apply proposed code changes?".to_string());
 
     let params = PatchApprovalElicitRequestParams {
@@ -70,6 +84,8 @@ pub(crate) async fn handle_patch_approval_request(
         codex_call_id: call_id,
         codex_reason: reason,
         codex_grant_root: grant_root,
+        codex_environment_id,
+        codex_cwd,
         codex_changes: changes,
     };
     let params_json = match serde_json::to_value(&params) {

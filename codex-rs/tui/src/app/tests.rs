@@ -2659,6 +2659,8 @@ async fn inactive_thread_file_change_approval_recovers_buffered_changes() {
             thread_id: thread_id.to_string(),
             turn_id: "turn-approval".to_string(),
             item_id: "patch-approval".to_string(),
+            environment_id: None,
+            cwd: None,
             reason: Some("command failed; retry without sandbox?".to_string()),
             grant_root: None,
         },

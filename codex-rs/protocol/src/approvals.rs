@@ -373,7 +373,9 @@ pub struct ApplyPatchApprovalRequestEvent {
     /// Stable selected environment id for this patch apply.
     #[serde(default)]
     pub environment_id: String,
-    pub cwd: AbsolutePathBuf,
+    /// Selected working directory for this patch apply.
+    #[serde(default)]
+    pub cwd: Option<AbsolutePathBuf>,
     pub changes: HashMap<PathBuf, FileChange>,
     /// Optional explanatory reason (e.g. request for extra write access).
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -408,6 +410,21 @@ mod tests {
                 cwd: test_path_buf("/tmp").abs(),
             }
         );
+    }
+
+    #[test]
+    fn apply_patch_approval_request_deserializes_legacy_shape_without_cwd() {
+        let event: ApplyPatchApprovalRequestEvent = serde_json::from_value(serde_json::json!({
+            "call_id": "call-1",
+            "changes": {},
+        }))
+        .expect("legacy apply patch approval request should deserialize");
+
+        assert_eq!(event.call_id, "call-1");
+        assert_eq!(event.turn_id, "");
+        assert_eq!(event.environment_id, "");
+        assert_eq!(event.cwd, None);
+        assert_eq!(event.changes, HashMap::new());
     }
 
     #[cfg(unix)]

@@ -762,6 +762,54 @@ fn test_parse_patch() {
 }
 
 #[test]
+fn test_parse_patch_environment_id_header() {
+    let patch = "*** Begin Patch\n*** Environment ID: remote\n*** Add File: hello.txt\n+hello\n*** End Patch";
+
+    assert_eq!(
+        parse_patch_with_options(
+            patch,
+            ParseOptions {
+                allow_environment_id: true,
+            },
+        ),
+        Ok(ApplyPatchArgs {
+            hunks: vec![AddFile {
+                path: PathBuf::from("hello.txt"),
+                contents: "hello\n".to_string(),
+            }],
+            patch: "*** Begin Patch\n*** Add File: hello.txt\n+hello\n*** End Patch".to_string(),
+            workdir: None,
+            environment_id: Some("remote".to_string()),
+        })
+    );
+}
+
+#[test]
+fn test_parse_patch_environment_id_requires_opt_in() {
+    let patch = "*** Begin Patch\n*** Environment ID: remote\n*** Add File: hello.txt\n+hello\n*** End Patch";
+
+    assert!(parse_patch(patch).is_err());
+}
+
+#[test]
+fn test_parse_patch_environment_id_cannot_be_empty() {
+    let patch =
+        "*** Begin Patch\n*** Environment ID:   \n*** Add File: hello.txt\n+hello\n*** End Patch";
+
+    assert_eq!(
+        parse_patch_with_options(
+            patch,
+            ParseOptions {
+                allow_environment_id: true,
+            },
+        ),
+        Err(InvalidPatchError(
+            "Environment ID cannot be empty".to_string()
+        ))
+    );
+}
+
+#[test]
 fn test_parse_patch_accepts_relative_and_absolute_hunk_paths() {
     let dir = tempfile::tempdir().unwrap();
     let absolute_delete = dir.path().join("absolute-delete.py").abs();

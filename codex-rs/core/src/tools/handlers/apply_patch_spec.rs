@@ -85,6 +85,8 @@ const APPLY_PATCH_JSON_TOOL_MULTI_ENVIRONMENT_SUFFIX: &str = r#"
 
 When multiple environments are available, you may target a non-default environment by setting the `environment_id` function parameter. If the patch body also includes a `*** Environment ID: ...` header, it must match the `environment_id` parameter.
 "#;
+const APPLY_PATCH_FREEFORM_TOOL_DESCRIPTION: &str = "Use the `apply_patch` tool to edit files. This is a FREEFORM tool, so do not wrap the patch in JSON.";
+const APPLY_PATCH_FREEFORM_TOOL_MULTI_ENVIRONMENT_DESCRIPTION: &str = "Use the `apply_patch` tool to edit files. This is a FREEFORM tool, so do not wrap the patch in JSON. When multiple environments are available, you may target a non-default environment by adding `*** Environment ID: <id>` immediately after `*** Begin Patch`, using an id from the turn environment context.";
 
 /// TODO(dylan): deprecate once we get rid of json tool
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -98,7 +100,11 @@ pub struct ApplyPatchToolArgs {
 pub fn create_apply_patch_freeform_tool(multi_environment: bool) -> ToolSpec {
     ToolSpec::Freeform(FreeformTool {
         name: "apply_patch".to_string(),
-        description: "Use the `apply_patch` tool to edit files. This is a FREEFORM tool, so do not wrap the patch in JSON.".to_string(),
+        description: if multi_environment {
+            APPLY_PATCH_FREEFORM_TOOL_MULTI_ENVIRONMENT_DESCRIPTION.to_string()
+        } else {
+            APPLY_PATCH_FREEFORM_TOOL_DESCRIPTION.to_string()
+        },
         format: FreeformToolFormat {
             r#type: "grammar".to_string(),
             syntax: "lark".to_string(),

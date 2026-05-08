@@ -1195,6 +1195,8 @@ mod tests {
                     thread_id: thread_id.to_string(),
                     turn_id: "turn-1".to_string(),
                     item_id: "call-2".to_string(),
+                    environment_id: None,
+                    cwd: None,
                     reason: None,
                     grant_root: None,
                 },

@@ -9,9 +9,7 @@ fn create_apply_patch_freeform_tool_matches_expected_spec() {
         create_apply_patch_freeform_tool(/*multi_environment*/ true),
         ToolSpec::Freeform(FreeformTool {
             name: "apply_patch".to_string(),
-            description:
-                "Use the `apply_patch` tool to edit files. This is a FREEFORM tool, so do not wrap the patch in JSON."
-                    .to_string(),
+            description: APPLY_PATCH_FREEFORM_TOOL_MULTI_ENVIRONMENT_DESCRIPTION.to_string(),
             format: FreeformToolFormat {
                 r#type: "grammar".to_string(),
                 syntax: "lark".to_string(),
@@ -65,6 +63,7 @@ fn strict_apply_patch_tools_do_not_advertise_multi_environment() {
         .replace(APPLY_PATCH_WITH_ENV_START, APPLY_PATCH_STRICT_START)
         .replace(APPLY_PATCH_ENVIRONMENT_RULE, "");
     assert_eq!(freeform.format.definition, expected_strict);
+    assert_eq!(freeform.description, APPLY_PATCH_FREEFORM_TOOL_DESCRIPTION);
 
     let json_tool = create_apply_patch_json_tool(/*multi_environment*/ false);
     let ToolSpec::Function(json_tool) = json_tool else {

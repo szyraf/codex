@@ -451,6 +451,24 @@ mod tests {
     }
 
     #[test]
+    fn test_streaming_patch_parser_allows_fragmented_environment_id_header() {
+        let mut parser = StreamingPatchParser::default();
+        parser.set_allow_environment_id(true);
+
+        assert_eq!(
+            parser.push_delta("*** Begin Patch\n*** Environment ID: rem"),
+            Ok(Vec::new())
+        );
+        assert_eq!(
+            parser.push_delta("ote\n*** Add File: src/hello.txt\n+hello\n"),
+            Ok(vec![AddFile {
+                path: PathBuf::from("src/hello.txt"),
+                contents: "hello\n".to_string(),
+            }])
+        );
+    }
+
+    #[test]
     fn test_streaming_patch_parser_large_patch_split_by_character() {
         let patch = "\
 *** Begin Patch

@@ -581,6 +581,26 @@
     },
     "FileChangeRequestApprovalParams": {
       "properties": {
+        "cwd": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/AbsolutePathBuf"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Selected working directory for this patch apply."
+        },
+        "environmentId": {
+          "default": null,
+          "description": "Stable selected environment id for this patch apply.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "grantRoot": {
           "description": "[UNSTABLE] When set, the agent is asking the user to allow writes under this root for the remainder of the session (unclear if this is honored today).",
           "type": [

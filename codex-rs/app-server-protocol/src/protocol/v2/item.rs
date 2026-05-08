@@ -1321,6 +1321,14 @@ pub struct FileChangeRequestApprovalParams {
     pub thread_id: String,
     pub turn_id: String,
     pub item_id: String,
+    /// Stable selected environment id for this patch apply.
+    #[serde(default)]
+    #[ts(optional = nullable)]
+    pub environment_id: Option<String>,
+    /// Selected working directory for this patch apply.
+    #[serde(default)]
+    #[ts(optional = nullable)]
+    pub cwd: Option<AbsolutePathBuf>,
     /// Optional explanatory reason (e.g. request for extra write access).
     #[ts(optional = nullable)]
     pub reason: Option<String>,

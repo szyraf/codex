@@ -197,6 +197,8 @@ async fn run_exec_like(args: RunExecLikeArgs) -> Result<FunctionToolOutput, Func
         &exec_params.command,
         &exec_params.cwd,
         fs.as_ref(),
+        &turn_environment.environment_id,
+        turn_environment.environment.is_remote(),
         session.clone(),
         turn.clone(),
         Some(&tracker),

@@ -25,6 +25,7 @@ use crate::tools::handlers::apply_patch_spec::ApplyPatchToolArgs;
 use crate::tools::handlers::apply_patch_spec::create_apply_patch_freeform_tool;
 use crate::tools::handlers::apply_patch_spec::create_apply_patch_json_tool;
 use crate::tools::handlers::parse_arguments;
+use crate::tools::handlers::resolve_tool_environment;
 use crate::tools::hook_names::HookToolName;
 use crate::tools::orchestrator::ToolOrchestrator;
 use crate::tools::registry::PostToolUsePayload;
@@ -278,14 +279,52 @@ fn write_permissions_for_paths(
 /// The apply_patch tool can arrive as the older JSON/function shape or as a
 /// freeform custom tool call. Both represent the same file edit operation, so
 /// hooks see the raw patch body in `tool_input.command` either way.
-fn apply_patch_payload_command(payload: &ToolPayload) -> Option<String> {
-    match payload {
-        ToolPayload::Function { arguments } => parse_arguments::<ApplyPatchToolArgs>(arguments)
-            .ok()
-            .map(|args| args.input),
-        ToolPayload::Custom { input } => Some(input.clone()),
+fn apply_patch_hook_tool_input(invocation: &ToolInvocation) -> Option<serde_json::Value> {
+    let (command, function_environment_id) = match &invocation.payload {
+        ToolPayload::Function { arguments } => {
+            let args = parse_arguments::<ApplyPatchToolArgs>(arguments).ok()?;
+            Some((args.input, args.environment_id))
+        }
+        ToolPayload::Custom { input } => Some((input.clone(), None)),
         _ => None,
+    }?;
+
+    let parsed_environment_id = codex_apply_patch::parse_patch_with_options(
+        &command,
+        ParseOptions {
+            allow_environment_id: true,
+        },
+    )
+    .ok()
+    .and_then(|args| args.environment_id);
+    let requested_environment_id = function_environment_id
+        .as_deref()
+        .or(parsed_environment_id.as_deref())
+        .filter(|environment_id| !environment_id.trim().is_empty());
+    let selected_environment =
+        resolve_tool_environment(invocation.turn.as_ref(), requested_environment_id)
+            .ok()
+            .flatten();
+
+    let mut tool_input = serde_json::json!({ "command": command });
+    if let Some(object) = tool_input.as_object_mut() {
+        if let Some(environment) = selected_environment {
+            object.insert(
+                "environment_id".to_string(),
+                serde_json::Value::String(environment.environment_id.clone()),
+            );
+            object.insert(
+                "cwd".to_string(),
+                serde_json::json!(environment.cwd.clone()),
+            );
+        } else if let Some(environment_id) = requested_environment_id {
+            object.insert(
+                "environment_id".to_string(),
+                serde_json::Value::String(environment_id.to_string()),
+            );
+        }
     }
+    Some(tool_input)
 }
 
 fn reconcile_environment_id(
@@ -415,9 +454,9 @@ impl ToolHandler for ApplyPatchHandler {
     }
 
     fn pre_tool_use_payload(&self, invocation: &ToolInvocation) -> Option<PreToolUsePayload> {
-        apply_patch_payload_command(&invocation.payload).map(|command| PreToolUsePayload {
+        apply_patch_hook_tool_input(invocation).map(|tool_input| PreToolUsePayload {
             tool_name: HookToolName::apply_patch(),
-            tool_input: serde_json::json!({ "command": command }),
+            tool_input,
         })
     }
 
@@ -431,9 +470,7 @@ impl ToolHandler for ApplyPatchHandler {
         Some(PostToolUsePayload {
             tool_name: HookToolName::apply_patch(),
             tool_use_id: invocation.call_id.clone(),
-            tool_input: serde_json::json!({
-                "command": apply_patch_payload_command(&invocation.payload)?,
-            }),
+            tool_input: apply_patch_hook_tool_input(invocation)?,
             tool_response,
         })
     }
@@ -607,17 +644,16 @@ pub(crate) async fn intercept_apply_patch(
     command: &[String],
     cwd: &AbsolutePathBuf,
     fs: &dyn ExecutorFileSystem,
+    environment_id: &str,
+    environment_is_remote: bool,
     session: Arc<Session>,
     turn: Arc<TurnContext>,
     tracker: Option<&SharedTurnDiffTracker>,
     call_id: &str,
     tool_name: &str,
 ) -> Result<Option<FunctionToolOutput>, FunctionCallError> {
-    let sandbox = turn
-        .environments
-        .primary()
-        .filter(|env| env.environment.is_remote())
-        .map(|_| turn.file_system_sandbox_context(/*additional_permissions*/ None));
+    let sandbox = environment_is_remote
+        .then(|| turn.file_system_sandbox_context(/*additional_permissions*/ None));
     match codex_apply_patch::maybe_parse_apply_patch_verified(command, cwd, fs, sandbox.as_ref())
         .await
     {
@@ -658,11 +694,7 @@ pub(crate) async fn intercept_apply_patch(
 
                     let req = ApplyPatchRequest {
                         action: apply.action,
-                        environment_id: turn
-                            .environments
-                            .primary()
-                            .map(|environment| environment.environment_id.clone())
-                            .unwrap_or_default(),
+                        environment_id: environment_id.to_string(),
                         file_paths: approval_keys,
                         changes,
                         exec_approval_requirement: apply.exec_approval_requirement,

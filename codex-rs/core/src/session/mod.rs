@@ -2017,7 +2017,7 @@ impl Session {
             call_id,
             turn_id: turn_context.sub_id.clone(),
             environment_id,
-            cwd,
+            cwd: Some(cwd),
             changes,
             reason,
             grant_root,

@@ -528,6 +528,7 @@ async fn handle_patch_approval(
         grant_root,
         ..
     } = event;
+    let cwd = cwd.unwrap_or_else(|| parent_ctx.cwd.clone());
     let approval_id = call_id.clone();
     let guardian_decision = if routes_approval_to_guardian(parent_ctx) {
         let files = changes

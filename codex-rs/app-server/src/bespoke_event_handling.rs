@@ -511,6 +511,9 @@ pub(crate) async fn apply_bespoke_event_handling(
                 thread_id: conversation_id.to_string(),
                 turn_id: event.turn_id.clone(),
                 item_id: item_id.clone(),
+                environment_id: (!event.environment_id.is_empty())
+                    .then_some(event.environment_id.clone()),
+                cwd: event.cwd.clone(),
                 reason: event.reason.clone(),
                 grant_root: event.grant_root.clone(),
             };

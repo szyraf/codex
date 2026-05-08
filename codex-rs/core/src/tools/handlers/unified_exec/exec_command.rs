@@ -273,6 +273,8 @@ impl ToolHandler for ExecCommandHandler {
             &command,
             &cwd,
             fs.as_ref(),
+            &turn_environment.environment_id,
+            turn_environment.environment.is_remote(),
             context.session.clone(),
             context.turn.clone(),
             Some(&tracker),
