@@ -23,9 +23,26 @@
         "principalType"
       ],
       "type": "object"
+    },
+    "PluginShareUpdateDiscoverability": {
+      "enum": [
+        "UNLISTED",
+        "PRIVATE"
+      ],
+      "type": "string"
     }
   },
   "properties": {
+    "discoverability": {
+      "anyOf": [
+        {
+          "$ref": "#/definitions/PluginShareUpdateDiscoverability"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
     "remotePluginId": {
       "type": "string"
     },

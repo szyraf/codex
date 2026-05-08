@@ -219,7 +219,7 @@ async fn plugin_share_save_forwards_access_policy() -> Result<()> {
         .and(body_json(json!({
             "file_id": "file_123",
             "etag": "\"upload_etag_123\"",
-            "discoverability": "PRIVATE",
+            "discoverability": "UNLISTED",
             "share_targets": [
                 {
                     "principal_type": "user",
@@ -227,7 +227,7 @@ async fn plugin_share_save_forwards_access_policy() -> Result<()> {
                 },
                 {
                     "principal_type": "workspace",
-                    "principal_id": "workspace-1",
+                    "principal_id": "account-123",
                 },
             ],
         })))
@@ -247,15 +247,11 @@ async fn plugin_share_save_forwards_access_policy() -> Result<()> {
             "plugin/share/save",
             Some(json!({
                 "pluginPath": expected_plugin_path,
-                "discoverability": "PRIVATE",
+                "discoverability": "UNLISTED",
                 "shareTargets": [
                     {
                         "principalType": "user",
                         "principalId": "user-1",
-                    },
-                    {
-                        "principalType": "workspace",
-                        "principalId": "workspace-1",
                     },
                 ],
             })),
@@ -323,7 +319,7 @@ async fn plugin_share_save_rejects_access_policy_for_existing_plugin() -> Result
     assert_eq!(error.error.code, -32600);
     assert_eq!(
         error.error.message,
-        "discoverability and shareTargets are only supported when creating a plugin share; use plugin/share/updateTargets to update share targets"
+        "discoverability and shareTargets are only supported when creating a plugin share; use plugin/share/updateTargets to update share settings"
     );
     Ok(())
 }
@@ -424,10 +420,15 @@ async fn plugin_share_update_targets_updates_share_targets() -> Result<()> {
         .and(header("authorization", "Bearer chatgpt-token"))
         .and(header("chatgpt-account-id", "account-123"))
         .and(body_json(json!({
+            "discoverability": "UNLISTED",
             "targets": [
                 {
                     "principal_type": "user",
                     "principal_id": "user-1",
+                },
+                {
+                    "principal_type": "workspace",
+                    "principal_id": "account-123",
                 },
             ],
         })))
@@ -439,6 +440,7 @@ async fn plugin_share_update_targets_updates_share_targets() -> Result<()> {
                     "name": "Gavin",
                 },
             ],
+            "discoverability": "UNLISTED",
         })))
         .expect(1)
         .mount(&server)
@@ -451,6 +453,7 @@ async fn plugin_share_update_targets_updates_share_targets() -> Result<()> {
             "plugin/share/updateTargets",
             Some(json!({
                 "remotePluginId": "plugins_123",
+                "discoverability": "UNLISTED",
                 "shareTargets": [
                     {
                         "principalType": "user",
@@ -476,6 +479,7 @@ async fn plugin_share_update_targets_updates_share_targets() -> Result<()> {
                 principal_id: "user-1".to_string(),
                 name: "Gavin".to_string(),
             }],
+            discoverability: codex_app_server_protocol::PluginShareDiscoverability::Unlisted,
         }
     );
     Ok(())

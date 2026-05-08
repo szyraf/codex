@@ -204,7 +204,7 @@ async fn save_remote_plugin_share_creates_workspace_plugin() {
         .and(body_json(json!({
             "file_id": "file_123",
             "etag": "\"upload_etag_123\"",
-            "discoverability": "PRIVATE",
+            "discoverability": "UNLISTED",
             "share_targets": [
                 {
                     "principal_type": "user",
@@ -212,7 +212,7 @@ async fn save_remote_plugin_share_creates_workspace_plugin() {
                 },
                 {
                     "principal_type": "workspace",
-                    "principal_id": "workspace-1",
+                    "principal_id": "account_id",
                 },
             ],
         })))
@@ -231,17 +231,11 @@ async fn save_remote_plugin_share_creates_workspace_plugin() {
         &plugin_path,
         /*remote_plugin_id*/ None,
         RemotePluginShareAccessPolicy {
-            discoverability: Some(RemotePluginShareDiscoverability::Private),
-            share_targets: Some(vec![
-                RemotePluginShareTarget {
-                    principal_type: RemotePluginSharePrincipalType::User,
-                    principal_id: "user-1".to_string(),
-                },
-                RemotePluginShareTarget {
-                    principal_type: RemotePluginSharePrincipalType::Workspace,
-                    principal_id: "workspace-1".to_string(),
-                },
-            ]),
+            discoverability: Some(RemotePluginShareDiscoverability::Unlisted),
+            share_targets: Some(vec![RemotePluginShareTarget {
+                principal_type: RemotePluginSharePrincipalType::User,
+                principal_id: "user-1".to_string(),
+            }]),
         },
     )
     .await
@@ -405,6 +399,7 @@ async fn update_remote_plugin_share_targets_updates_targets() {
         .and(header("authorization", "Bearer Access Token"))
         .and(header("chatgpt-account-id", "account_id"))
         .and(body_json(json!({
+            "discoverability": "UNLISTED",
             "targets": [
                 {
                     "principal_type": "user",
@@ -413,6 +408,10 @@ async fn update_remote_plugin_share_targets_updates_targets() {
                 {
                     "principal_type": "group",
                     "principal_id": "group-1",
+                },
+                {
+                    "principal_type": "workspace",
+                    "principal_id": "account_id",
                 },
             ],
         })))
@@ -429,6 +428,7 @@ async fn update_remote_plugin_share_targets_updates_targets() {
                     "name": "Engineering",
                 },
             ],
+            "discoverability": "UNLISTED",
         })))
         .expect(1)
         .mount(&server)
@@ -448,6 +448,7 @@ async fn update_remote_plugin_share_targets_updates_targets() {
                 principal_id: "group-1".to_string(),
             },
         ],
+        Some(RemotePluginShareUpdateDiscoverability::Unlisted),
     )
     .await
     .unwrap();
@@ -467,6 +468,7 @@ async fn update_remote_plugin_share_targets_updates_targets() {
                     name: "Engineering".to_string(),
                 },
             ],
+            discoverability: RemotePluginShareDiscoverability::Unlisted,
         }
     );
 }
