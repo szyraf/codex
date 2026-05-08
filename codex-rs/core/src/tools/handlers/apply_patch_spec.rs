@@ -10,6 +10,7 @@ use std::collections::BTreeMap;
 const APPLY_PATCH_LARK_GRAMMAR: &str = include_str!("apply_patch.lark");
 const APPLY_PATCH_WITH_ENV_START: &str = "start: begin_patch environment_id? hunk+ end_patch";
 const APPLY_PATCH_STRICT_START: &str = "start: begin_patch hunk+ end_patch";
+const APPLY_PATCH_BEGIN_PATCH_RULE: &str = "begin_patch: \"*** Begin Patch\" LF\n";
 const APPLY_PATCH_ENVIRONMENT_RULE: &str = "environment_id: \"*** Environment ID: \" /(.+)/ LF\n";
 
 const APPLY_PATCH_JSON_TOOL_DESCRIPTION: &str = r#"Use the `apply_patch` tool to edit files.
@@ -109,11 +110,14 @@ pub fn create_apply_patch_freeform_tool(multi_environment: bool) -> ToolSpec {
             r#type: "grammar".to_string(),
             syntax: "lark".to_string(),
             definition: if multi_environment {
-                APPLY_PATCH_LARK_GRAMMAR.to_string()
-            } else {
                 APPLY_PATCH_LARK_GRAMMAR
-                    .replace(APPLY_PATCH_WITH_ENV_START, APPLY_PATCH_STRICT_START)
-                    .replace(APPLY_PATCH_ENVIRONMENT_RULE, "")
+                    .replace(APPLY_PATCH_STRICT_START, APPLY_PATCH_WITH_ENV_START)
+                    .replace(
+                        APPLY_PATCH_BEGIN_PATCH_RULE,
+                        &format!("{APPLY_PATCH_BEGIN_PATCH_RULE}{APPLY_PATCH_ENVIRONMENT_RULE}"),
+                    )
+            } else {
+                APPLY_PATCH_LARK_GRAMMAR.to_string()
             },
         },
     })

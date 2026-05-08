@@ -1,6 +1,5 @@
-start: begin_patch environment_id? hunk+ end_patch
+start: begin_patch hunk+ end_patch
 begin_patch: "*** Begin Patch" LF
-environment_id: "*** Environment ID: " /(.+)/ LF
 end_patch: "*** End Patch" LF?
 
 hunk: add_hunk | delete_hunk | update_hunk

@@ -3,6 +3,15 @@ use codex_tools::JsonSchema;
 use pretty_assertions::assert_eq;
 use std::collections::BTreeMap;
 
+fn multi_environment_apply_patch_grammar() -> String {
+    APPLY_PATCH_LARK_GRAMMAR
+        .replace(APPLY_PATCH_STRICT_START, APPLY_PATCH_WITH_ENV_START)
+        .replace(
+            APPLY_PATCH_BEGIN_PATCH_RULE,
+            &format!("{APPLY_PATCH_BEGIN_PATCH_RULE}{APPLY_PATCH_ENVIRONMENT_RULE}"),
+        )
+}
+
 #[test]
 fn create_apply_patch_freeform_tool_matches_expected_spec() {
     assert_eq!(
@@ -13,7 +22,7 @@ fn create_apply_patch_freeform_tool_matches_expected_spec() {
             format: FreeformToolFormat {
                 r#type: "grammar".to_string(),
                 syntax: "lark".to_string(),
-                definition: APPLY_PATCH_LARK_GRAMMAR.to_string(),
+                definition: multi_environment_apply_patch_grammar(),
             },
         })
     );
@@ -59,10 +68,7 @@ fn strict_apply_patch_tools_do_not_advertise_multi_environment() {
     let ToolSpec::Freeform(freeform) = freeform else {
         panic!("expected freeform tool");
     };
-    let expected_strict = APPLY_PATCH_LARK_GRAMMAR
-        .replace(APPLY_PATCH_WITH_ENV_START, APPLY_PATCH_STRICT_START)
-        .replace(APPLY_PATCH_ENVIRONMENT_RULE, "");
-    assert_eq!(freeform.format.definition, expected_strict);
+    assert_eq!(freeform.format.definition, APPLY_PATCH_LARK_GRAMMAR);
     assert_eq!(freeform.description, APPLY_PATCH_FREEFORM_TOOL_DESCRIPTION);
 
     let json_tool = create_apply_patch_json_tool(/*multi_environment*/ false);
