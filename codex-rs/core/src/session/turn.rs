@@ -93,7 +93,6 @@ use codex_protocol::protocol::EventMsg;
 use codex_protocol::protocol::PlanDeltaEvent;
 use codex_protocol::protocol::ReasoningContentDeltaEvent;
 use codex_protocol::protocol::ReasoningRawContentDeltaEvent;
-use codex_protocol::protocol::TurnDiffEvent;
 use codex_protocol::protocol::WarningEvent;
 use codex_protocol::user_input::UserInput;
 use codex_tools::ToolName;
@@ -202,12 +201,12 @@ pub(crate) async fn run_turn(
         .await
         .unwrap_or_else(|| turn_environment.cwd.clone())
         .into_path_buf(),
-        None => get_git_repo_root(turn_context.cwd.as_path())
-            .unwrap_or_else(|| turn_context.cwd.clone().into_path_buf()),
+        None => get_git_repo_root(turn_context.config.cwd.as_path())
+            .unwrap_or_else(|| turn_context.config.cwd.clone().into_path_buf()),
     };
-    let turn_diff_tracker = Arc::new(tokio::sync::Mutex::new(TurnDiffTracker::with_display_root(
-        display_root,
-    )));
+    let mut initial_turn_diff_tracker = TurnDiffTracker::with_display_root(display_root);
+    initial_turn_diff_tracker.track_workspace_baseline(turn_context.config.cwd.as_path());
+    let turn_diff_tracker = Arc::new(tokio::sync::Mutex::new(initial_turn_diff_tracker));
 
     // `ModelClientSession` is turn-scoped and caches WebSocket + sticky routing state, so we reuse
     // one instance across retries within this turn.
@@ -2163,12 +2162,12 @@ async fn try_run_sampling_request(
     }
 
     if should_emit_turn_diff {
-        let unified_diff = {
+        let turn_diff_event = {
             let tracker = turn_diff_tracker.lock().await;
-            tracker.get_unified_diff()
+            tracker.get_turn_diff_event()
         };
-        if let Some(unified_diff) = unified_diff {
-            let msg = EventMsg::TurnDiff(TurnDiffEvent { unified_diff });
+        if let Some(turn_diff_event) = turn_diff_event {
+            let msg = EventMsg::TurnDiff(turn_diff_event);
             sess.clone().send_event(&turn_context, msg).await;
         }
     }

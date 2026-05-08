@@ -136,8 +136,16 @@ impl ChatWidget {
         self.request_immediate_exit();
     }
 
-    pub(super) fn on_turn_diff(&mut self, unified_diff: String) {
+    pub(super) fn on_turn_diff(
+        &mut self,
+        unified_diff: String,
+        file_snapshots: Vec<codex_protocol::protocol::TurnDiffFileSnapshot>,
+    ) {
         debug!("TurnDiffEvent: {unified_diff}");
+        self.add_to_history(history_cell::new_turn_diff_event(
+            unified_diff,
+            file_snapshots,
+        ));
         self.refresh_status_line();
     }
 

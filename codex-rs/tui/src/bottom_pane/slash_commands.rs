@@ -149,7 +149,16 @@ pub(crate) fn has_slash_command_prefix(
 ) -> bool {
     commands_for_input(flags, service_tier_commands)
         .into_iter()
-        .any(|command| fuzzy_match(command.command(), name).is_some())
+        .any(|command| match command {
+            SlashCommandItem::Builtin(cmd) => {
+                fuzzy_match(cmd.command(), name).is_some()
+                    || cmd
+                        .aliases()
+                        .iter()
+                        .any(|alias| fuzzy_match(alias, name).is_some())
+            }
+            SlashCommandItem::ServiceTier(command) => fuzzy_match(&command.name, name).is_some(),
+        })
 }
 
 #[cfg(test)]

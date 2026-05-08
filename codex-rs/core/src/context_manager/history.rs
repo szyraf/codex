@@ -1,3 +1,5 @@
+use crate::context::ContextualUserFragment;
+use crate::context::UserShellCommand;
 use crate::context_manager::normalize;
 use crate::event_mapping::has_non_contextual_dev_message_content;
 use crate::event_mapping::is_contextual_dev_message_content;
@@ -226,7 +228,8 @@ impl ContextManager {
     /// Drop the last `num_turns` instruction turns from this history.
     ///
     /// Instruction turns are history messages that should behave like a new prompt boundary:
-    /// ordinary user messages and structured assistant inter-agent instructions.
+    /// ordinary user messages, user shell command records, and structured assistant inter-agent
+    /// instructions.
     ///
     /// This mirrors thread-rollback semantics:
     /// - `num_turns == 0` is a no-op
@@ -748,12 +751,24 @@ pub(crate) fn is_user_turn_boundary(item: &ResponseItem) -> bool {
         return false;
     };
 
-    (role == "user" && !is_contextual_user_message_content(content))
+    (role == "user"
+        && (!is_contextual_user_message_content(content)
+            || is_user_shell_command_message_content(content)))
         || (role == "assistant" && is_inter_agent_instruction_content(content))
 }
 
 fn is_inter_agent_instruction_content(content: &[ContentItem]) -> bool {
     InterAgentCommunication::is_message_content(content)
+}
+
+fn is_user_shell_command_message_content(content: &[ContentItem]) -> bool {
+    content.iter().any(|content_item| {
+        matches!(
+            content_item,
+            ContentItem::InputText { text }
+                if <UserShellCommand as ContextualUserFragment>::matches_text(text)
+        )
+    })
 }
 
 fn user_message_positions(items: &[ResponseItem]) -> Vec<usize> {

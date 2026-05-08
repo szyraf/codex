@@ -20,6 +20,7 @@ use std::time::Instant;
 
 use codex_features::Feature;
 use color_eyre::eyre::Result;
+use ratatui::style::Style;
 use ratatui::text::Line;
 
 use super::App;
@@ -41,8 +42,14 @@ struct ReflowCellDisplay {
 /// This is intentionally line-oriented rather than cell-oriented because the terminal only accepts
 /// already-wrapped rows. Callers should keep treating `transcript_cells` as the source of truth; the
 /// rows here are a transient render product for a single terminal width.
-pub(super) struct ReflowRenderResult {
-    pub(super) lines: Vec<HyperlinkLine>,
+pub(crate) struct ReflowRenderResult {
+    pub(crate) lines: Vec<HyperlinkLine>,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum ReflowSpacing {
+    Resize,
+    MainViewRefresh,
 }
 
 pub(super) fn trailing_run_start<T: 'static>(transcript_cells: &[Arc<dyn HistoryCell>]) -> usize {
@@ -466,7 +473,27 @@ impl App {
     /// to include the run's first cell; otherwise separators would be inserted as if the continuation
     /// were a new top-level history item. The final row trim happens after separators are restored,
     /// so the returned rows obey the cap exactly.
-    pub(super) fn render_transcript_lines_for_reflow(&mut self, width: u16) -> ReflowRenderResult {
+    pub(crate) fn render_transcript_lines_for_reflow(&mut self, width: u16) -> ReflowRenderResult {
+        self.render_transcript_lines_for_reflow_with_spacing(width, ReflowSpacing::Resize)
+    }
+
+    /// Render transcript cells for a full main-view refresh after the visible history was cut.
+    ///
+    /// Rewind needs to delete future rows from the terminal scrollback, so it clears Codex-owned
+    /// history and rebuilds it from `transcript_cells`. Unlike resize reflow, this path is not a
+    /// dense repair pass: it preserves the breathing room users get from incremental turn rendering.
+    pub(crate) fn render_transcript_lines_for_main_view_refresh(
+        &mut self,
+        width: u16,
+    ) -> ReflowRenderResult {
+        self.render_transcript_lines_for_reflow_with_spacing(width, ReflowSpacing::MainViewRefresh)
+    }
+
+    fn render_transcript_lines_for_reflow_with_spacing(
+        &mut self,
+        width: u16,
+        spacing: ReflowSpacing,
+    ) -> ReflowRenderResult {
         let row_cap = self.resize_reflow_max_rows();
         let mut cell_displays = VecDeque::new();
         let mut rendered_rows = 0usize;
@@ -515,6 +542,67 @@ impl App {
                 }
             }
             reflowed_lines.extend(display.lines);
+        }
+        if spacing == ReflowSpacing::MainViewRefresh && !reflowed_lines.is_empty() {
+            let line_is_blank_only = |line: &HyperlinkLine| {
+                line.line
+                    .spans
+                    .iter()
+                    .all(|span| span.content.trim().is_empty())
+            };
+            let line_has_default_style = |line: &HyperlinkLine| {
+                line.line.style == Style::default()
+                    && line
+                        .line
+                        .spans
+                        .iter()
+                        .all(|span| span.style == Style::default())
+            };
+            let mut normalized_lines = Vec::with_capacity(reflowed_lines.len());
+            let mut blank_run: Vec<HyperlinkLine> = Vec::new();
+            let mut saw_visible_line = false;
+
+            for line in reflowed_lines {
+                if line_is_blank_only(&line) {
+                    blank_run.push(line);
+                    continue;
+                }
+
+                if !blank_run.is_empty() {
+                    if saw_visible_line && blank_run.len() > 2 {
+                        let first_idx = 0;
+                        let last_idx = blank_run.len() - 1;
+                        let separator_idx = blank_run
+                            .iter()
+                            .position(line_has_default_style)
+                            .filter(|idx| *idx != first_idx && *idx != last_idx);
+
+                        normalized_lines.push(blank_run[first_idx].clone());
+                        if let Some(separator_idx) = separator_idx {
+                            normalized_lines.push(blank_run[separator_idx].clone());
+                        }
+                        normalized_lines.push(blank_run[last_idx].clone());
+                    } else if !saw_visible_line && blank_run.len() > 1 {
+                        normalized_lines.push(blank_run.remove(0));
+                    } else {
+                        normalized_lines.append(&mut blank_run);
+                    }
+                    blank_run.clear();
+                }
+
+                normalized_lines.push(line);
+                saw_visible_line = true;
+            }
+
+            if saw_visible_line && !blank_run.is_empty() {
+                // Keep the final blank line only when it belongs to the last rendered cell, for
+                // example the bottom padding of a user prompt. The bottom pane already reserves a
+                // top spacer before the composer, so adding a synthetic terminal-history blank
+                // here would make rewind replay one row looser than normal incremental rendering.
+                normalized_lines.push(blank_run.remove(0));
+            }
+
+            reflowed_lines = normalized_lines;
         }
         if let Some(max_rows) = row_cap
             && reflowed_lines.len() > max_rows

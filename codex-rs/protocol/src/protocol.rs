@@ -3241,9 +3241,39 @@ pub enum PatchApplyStatus {
     Declined,
 }
 
+#[derive(Debug, Clone, Copy, Deserialize, Serialize, PartialEq, Eq, JsonSchema, TS)]
+#[serde(rename_all = "snake_case")]
+pub enum TurnDiffFileMode {
+    Regular,
+    Executable,
+    Symlink,
+}
+
+#[serde_as]
+#[derive(Debug, Clone, Deserialize, Serialize, PartialEq, Eq, JsonSchema, TS)]
+pub struct TurnDiffFileContent {
+    #[serde_as(as = "serde_with::base64::Base64")]
+    #[schemars(with = "String")]
+    #[ts(type = "string")]
+    pub bytes: Vec<u8>,
+    pub mode: TurnDiffFileMode,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize, PartialEq, Eq, JsonSchema, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(rename_all = "camelCase")]
+pub struct TurnDiffFileSnapshot {
+    pub before_path: PathBuf,
+    pub after_path: PathBuf,
+    pub before: Option<TurnDiffFileContent>,
+    pub after: Option<TurnDiffFileContent>,
+}
+
 #[derive(Debug, Clone, Deserialize, Serialize, JsonSchema, TS)]
 pub struct TurnDiffEvent {
     pub unified_diff: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub file_snapshots: Vec<TurnDiffFileSnapshot>,
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize, JsonSchema, TS)]

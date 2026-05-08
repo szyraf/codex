@@ -93,7 +93,7 @@ impl ChatWidget {
                 self.on_patch_apply_output_delta(notification.item_id, notification.delta);
             }
             ServerNotification::TurnDiffUpdated(notification) => {
-                self.on_turn_diff(notification.diff)
+                self.on_turn_diff(notification.diff, notification.file_snapshots)
             }
             ServerNotification::TurnPlanUpdated(notification) => {
                 self.on_plan_update(UpdatePlanArgs {

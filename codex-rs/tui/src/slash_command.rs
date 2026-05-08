@@ -29,6 +29,8 @@ pub enum SlashCommand {
     Hooks,
     Review,
     Rename,
+    #[strum(to_string = "rewind", serialize = "undo")]
+    Rewind,
     New,
     Archive,
     Resume,
@@ -86,6 +88,7 @@ impl SlashCommand {
             SlashCommand::Compact => "summarize conversation to prevent hitting the context limit",
             SlashCommand::Review => "review my current changes and find issues",
             SlashCommand::Rename => "rename the current thread",
+            SlashCommand::Rewind => "restore code and/or conversation to a previous point",
             SlashCommand::Resume => "resume a saved chat",
             SlashCommand::Archive => "archive this session and exit",
             SlashCommand::Clear => "clear the terminal and start a new chat",
@@ -145,6 +148,14 @@ impl SlashCommand {
         self.into()
     }
 
+    /// Alternate spellings exposed by the completion popup.
+    pub fn aliases(self) -> &'static [&'static str] {
+        match self {
+            SlashCommand::Rewind => &["undo"],
+            _ => &[],
+        }
+    }
+
     /// Whether this command supports inline args (for example `/review ...`).
     pub fn supports_inline_args(self) -> bool {
         matches!(
@@ -185,6 +196,7 @@ impl SlashCommand {
             | SlashCommand::Archive
             | SlashCommand::Resume
             | SlashCommand::Fork
+            | SlashCommand::Rewind
             | SlashCommand::Init
             | SlashCommand::Compact
             | SlashCommand::Model

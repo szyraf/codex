@@ -1252,6 +1252,7 @@ async fn handle_turn_diff(
         thread_id: conversation_id.to_string(),
         turn_id: event_turn_id.to_string(),
         diff: turn_diff_event.unified_diff,
+        file_snapshots: turn_diff_event.file_snapshots,
     };
     outgoing
         .send_server_notification(ServerNotification::TurnDiffUpdated(notification))
@@ -2123,6 +2124,7 @@ mod tests {
     use core_test_support::load_default_config_for_test;
     use pretty_assertions::assert_eq;
     use serde_json::json;
+    use std::path::PathBuf;
     use tempfile::TempDir;
     use tokio::sync::Mutex;
     use tokio::sync::mpsc;
@@ -3760,12 +3762,19 @@ mod tests {
         );
         let unified_diff = "--- a\n+++ b\n".to_string();
         let conversation_id = ThreadId::new();
+        let snapshot = codex_protocol::protocol::TurnDiffFileSnapshot {
+            before_path: PathBuf::from("a"),
+            after_path: PathBuf::from("b"),
+            before: None,
+            after: None,
+        };
 
         handle_turn_diff(
             conversation_id,
             "turn-1",
             TurnDiffEvent {
                 unified_diff: unified_diff.clone(),
+                file_snapshots: vec![snapshot.clone()],
             },
             &outgoing,
         )
@@ -3779,6 +3788,7 @@ mod tests {
                 assert_eq!(notification.thread_id, conversation_id.to_string());
                 assert_eq!(notification.turn_id, "turn-1");
                 assert_eq!(notification.diff, unified_diff);
+                assert_eq!(notification.file_snapshots, vec![snapshot]);
             }
             other => bail!("unexpected message: {other:?}"),
         }

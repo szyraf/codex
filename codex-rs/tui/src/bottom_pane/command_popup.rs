@@ -33,6 +33,15 @@ pub(crate) enum CommandItem {
     ServiceTier(ServiceTierCommand),
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct CommandMatch {
+    item: CommandItem,
+    display_name: String,
+    display_alias: Option<String>,
+    completion_name: String,
+    match_indices: Option<Vec<usize>>,
+}
+
 pub(crate) struct CommandPopup {
     command_filter: String,
     commands: Vec<CommandItem>,
@@ -140,49 +149,95 @@ impl CommandPopup {
     /// Compute exact/prefix matches over built-in commands and user prompts,
     /// paired with optional highlight indices. Preserves the original
     /// presentation order for built-ins and prompts.
-    fn filtered(&self) -> Vec<(CommandItem, Option<Vec<usize>>)> {
+    fn filtered(&self) -> Vec<CommandMatch> {
         let filter = self.command_filter.trim();
-        let mut out: Vec<(CommandItem, Option<Vec<usize>>)> = Vec::new();
+        let mut out: Vec<CommandMatch> = Vec::new();
         if filter.is_empty() {
             for command in self.commands.iter() {
                 if matches!(command, CommandItem::Builtin(cmd) if ALIAS_COMMANDS.contains(cmd)) {
                     continue;
                 }
-                out.push((command.clone(), None));
+                out.push(CommandMatch {
+                    item: command.clone(),
+                    display_name: command.command().to_string(),
+                    display_alias: None,
+                    completion_name: command.command().to_string(),
+                    match_indices: None,
+                });
             }
             return out;
         }
 
         let filter_lower = filter.to_lowercase();
         let filter_chars = filter.chars().count();
-        let mut exact: Vec<(CommandItem, Option<Vec<usize>>)> = Vec::new();
-        let mut prefix: Vec<(CommandItem, Option<Vec<usize>>)> = Vec::new();
+        let mut exact: Vec<CommandMatch> = Vec::new();
+        let mut prefix: Vec<CommandMatch> = Vec::new();
         let indices_for = |offset| Some((offset..offset + filter_chars).collect());
 
-        let mut push_match =
-            |item: CommandItem, display: &str, name: Option<&str>, name_offset: usize| {
-                let display_lower = display.to_lowercase();
-                let name_lower = name.map(str::to_lowercase);
-                let display_exact = display_lower == filter_lower;
-                let name_exact = name_lower.as_deref() == Some(filter_lower.as_str());
-                if display_exact || name_exact {
-                    let offset = if display_exact { 0 } else { name_offset };
-                    exact.push((item, indices_for(offset)));
-                    return;
-                }
-                let display_prefix = display_lower.starts_with(&filter_lower);
-                let name_prefix = name_lower
-                    .as_ref()
-                    .is_some_and(|name| name.starts_with(&filter_lower));
-                if display_prefix || name_prefix {
-                    let offset = if display_prefix { 0 } else { name_offset };
-                    prefix.push((item, indices_for(offset)));
-                }
+        let mut push_named_match = |item: CommandItem,
+                                    display_name: &str,
+                                    display_alias: Option<&str>,
+                                    completion_name: &str,
+                                    matched_name: &str,
+                                    display_offset: usize| {
+            let display_lower = matched_name.to_lowercase();
+            let command_match = CommandMatch {
+                item,
+                display_name: display_name.to_string(),
+                display_alias: display_alias.map(str::to_string),
+                completion_name: completion_name.to_string(),
+                match_indices: indices_for(display_offset),
             };
+            if display_lower == filter_lower {
+                exact.push(command_match);
+                true
+            } else if display_lower.starts_with(&filter_lower) {
+                prefix.push(command_match);
+                true
+            } else {
+                false
+            }
+        };
 
         for command in self.commands.iter() {
-            let display = command.command();
-            push_match(command.clone(), display, None, 0);
+            match command {
+                CommandItem::Builtin(cmd) => {
+                    let item = CommandItem::Builtin(*cmd);
+                    if push_named_match(
+                        item.clone(),
+                        cmd.command(),
+                        None,
+                        cmd.command(),
+                        cmd.command(),
+                        /*display_offset*/ 0,
+                    ) {
+                        continue;
+                    }
+                    for alias in cmd.aliases() {
+                        let alias_offset = cmd.command().chars().count() + " (".chars().count();
+                        if push_named_match(
+                            item.clone(),
+                            cmd.command(),
+                            Some(alias),
+                            alias,
+                            alias,
+                            alias_offset,
+                        ) {
+                            break;
+                        }
+                    }
+                }
+                CommandItem::ServiceTier(command) => {
+                    push_named_match(
+                        CommandItem::ServiceTier(command.clone()),
+                        &command.name,
+                        None,
+                        &command.name,
+                        &command.name,
+                        /*display_offset*/ 0,
+                    );
+                }
+            }
         }
 
         out.extend(exact);
@@ -191,22 +246,28 @@ impl CommandPopup {
     }
 
     fn filtered_items(&self) -> Vec<CommandItem> {
-        self.filtered().into_iter().map(|(c, _)| c).collect()
+        self.filtered()
+            .into_iter()
+            .map(|command_match| command_match.item)
+            .collect()
     }
 
-    fn rows_from_matches(
-        &self,
-        matches: Vec<(CommandItem, Option<Vec<usize>>)>,
-    ) -> Vec<GenericDisplayRow> {
+    fn rows_from_matches(&self, matches: Vec<CommandMatch>) -> Vec<GenericDisplayRow> {
         matches
             .into_iter()
-            .map(|(item, indices)| {
-                let name = format!("/{}", item.command());
-                let description = item.description().to_string();
+            .map(|command_match| {
+                let name = if let Some(alias) = command_match.display_alias {
+                    format!("/{} ({alias})", command_match.display_name)
+                } else {
+                    format!("/{}", command_match.display_name)
+                };
+                let description = command_match.item.description().to_string();
                 GenericDisplayRow {
                     name,
                     name_prefix_spans: Vec::new(),
-                    match_indices: indices.map(|v| v.into_iter().map(|i| i + 1).collect()),
+                    match_indices: command_match
+                        .match_indices
+                        .map(|v| v.into_iter().map(|i| i + 1).collect()),
                     display_shortcut: None,
                     description: Some(description),
                     category_tag: None,
@@ -239,6 +300,18 @@ impl CommandPopup {
         self.state
             .selected_idx
             .and_then(|idx| matches.get(idx).cloned())
+    }
+
+    /// Return the visible command name for the current selection.
+    ///
+    /// This may be an alias such as `undo` when the user typed an alias prefix.
+    pub(crate) fn selected_command_name(&self) -> Option<String> {
+        let matches = self.filtered();
+        self.state.selected_idx.and_then(|idx| {
+            matches
+                .get(idx)
+                .map(|command_match| command_match.completion_name.clone())
+        })
     }
 }
 

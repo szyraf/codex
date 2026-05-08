@@ -2972,15 +2972,23 @@ impl ChatComposer {
         self.stage_slash_command_history_text(self.draft.textarea.text().trim().to_string());
     }
 
-    /// Stage a popup-selected command using its canonical command text.
+    /// Stage a popup-selected command using its accepted command text.
     ///
     /// Popup filtering text can be partial, so recording the selected command avoids recalling
-    /// `/di` after the user actually accepted `/diff`.
-    fn stage_selected_slash_command_history(&mut self, command: &CommandItem) {
+    /// `/di` after the user actually accepted `/diff`. Aliases keep their accepted spelling, so
+    /// accepting `/un` records `/undo`.
+    fn stage_selected_slash_command_history(
+        &mut self,
+        command: &CommandItem,
+        accepted_name: Option<&str>,
+    ) {
         if matches!(command, CommandItem::Builtin(SlashCommand::Clear)) {
             return;
         }
-        self.stage_slash_command_history_text(format!("/{}", command.command()));
+        self.stage_slash_command_history_text(format!(
+            "/{}",
+            accepted_name.unwrap_or_else(|| command.command())
+        ));
     }
 
     /// Store the provided command text and the current composer adornments in the pending slot.

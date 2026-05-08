@@ -215,6 +215,21 @@ pub(crate) enum AppEvent {
     /// Fork the current session into a new thread.
     ForkCurrentSession,
 
+    /// Open the rewind picker for rolling back to a previous user message.
+    OpenRewindPicker,
+
+    /// Open the second-step rewind confirmation for a selected user message.
+    OpenRewindConfirmation {
+        nth_user_message: usize,
+    },
+
+    /// Apply the selected rewind action.
+    ApplyRewind {
+        nth_user_message: usize,
+        restore_code: bool,
+        restore_conversation: bool,
+    },
+
     /// Request to exit the application.
     ///
     /// Use `ShutdownFirst` for user-initiated quits so core cleanup runs and the

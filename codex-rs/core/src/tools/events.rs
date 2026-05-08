@@ -18,7 +18,6 @@ use codex_protocol::protocol::ExecCommandSource;
 use codex_protocol::protocol::ExecCommandStatus;
 use codex_protocol::protocol::FileChange;
 use codex_protocol::protocol::PatchApplyStatus;
-use codex_protocol::protocol::TurnDiffEvent;
 use codex_shell_command::parse_command::parse_command;
 use codex_utils_absolute_path::AbsolutePathBuf;
 use std::collections::HashMap;
@@ -176,6 +175,14 @@ impl ToolEmitter {
                 },
                 stage,
             ) => {
+                if matches!(&stage, ToolEventStage::Begin)
+                    && let Some(tracker) = ctx.turn_diff_tracker
+                {
+                    tracker
+                        .lock()
+                        .await
+                        .track_workspace_baseline(ctx.turn.config.cwd.as_path());
+                }
                 emit_exec_stage(
                     ctx,
                     ExecCommandInput::new(
@@ -295,6 +302,14 @@ impl ToolEmitter {
                 },
                 stage,
             ) => {
+                if matches!(&stage, ToolEventStage::Begin)
+                    && let Some(tracker) = ctx.turn_diff_tracker
+                {
+                    tracker
+                        .lock()
+                        .await
+                        .track_workspace_baseline(ctx.turn.config.cwd.as_path());
+                }
                 emit_exec_stage(
                     ctx,
                     ExecCommandInput::new(
@@ -561,9 +576,9 @@ async fn emit_patch_end(
         .await;
 
     if let Some(tracker) = ctx.turn_diff_tracker {
-        let (should_emit_turn_diff, unified_diff) = {
+        let (should_emit_turn_diff, turn_diff_event) = {
             let mut guard = tracker.lock().await;
-            let previous_diff = guard.get_unified_diff();
+            let previous_diff = guard.get_turn_diff_event();
             let tracker_changed = match tracker_update {
                 TurnDiffTrackerUpdate::Track(delta) => {
                     guard.track_delta(delta);
@@ -575,15 +590,15 @@ async fn emit_patch_end(
                 }
                 TurnDiffTrackerUpdate::None => false,
             };
-            let unified_diff = guard.get_unified_diff();
+            let turn_diff_event = guard.get_turn_diff_event();
             (
-                tracker_changed && (previous_diff.is_some() || unified_diff.is_some()),
-                unified_diff.unwrap_or_default(),
+                tracker_changed && (previous_diff.is_some() || turn_diff_event.is_some()),
+                turn_diff_event,
             )
         };
-        if should_emit_turn_diff {
+        if should_emit_turn_diff && let Some(turn_diff_event) = turn_diff_event {
             ctx.session
-                .send_event(ctx.turn, EventMsg::TurnDiff(TurnDiffEvent { unified_diff }))
+                .send_event(ctx.turn, EventMsg::TurnDiff(turn_diff_event))
                 .await;
         }
     }
@@ -654,8 +669,8 @@ mod tests {
                 .await
                 .expect("turn diff event")
                 .expect("channel open");
-            if let EventMsg::TurnDiff(TurnDiffEvent { unified_diff }) = event.msg {
-                break unified_diff;
+            if let EventMsg::TurnDiff(turn_diff_event) = event.msg {
+                break turn_diff_event.unified_diff;
             }
         };
         assert!(unified_diff.contains("out/dest.txt"));

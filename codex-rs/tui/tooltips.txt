@@ -14,6 +14,7 @@ Use /mcp to list configured MCP tools.
 Run `codex app` to open Codex Desktop (it installs on macOS if needed).
 Use /personality to customize how Codex communicates.
 Use /rename to rename your threads for easier thread resuming.
+Use /rewind to roll back to a previous message and edit it before resubmitting.
 Use the OpenAI docs MCP for API questions; enable it with `codex mcp add openaiDeveloperDocs --url https://developers.openai.com/mcp`.
 Join the OpenAI community Discord: http://discord.gg/openai
 Visit the Codex community forum: https://community.openai.com/c/codex/37

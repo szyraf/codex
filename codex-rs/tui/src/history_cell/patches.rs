@@ -1,11 +1,18 @@
 //! Patch summaries and image-tool transcript helpers.
 
 use super::*;
+use codex_protocol::protocol::TurnDiffFileSnapshot;
 
 #[derive(Debug)]
 pub(crate) struct PatchHistoryCell {
     changes: HashMap<PathBuf, FileChange>,
     cwd: PathBuf,
+}
+
+impl PatchHistoryCell {
+    pub(crate) fn changes(&self) -> &HashMap<PathBuf, FileChange> {
+        &self.changes
+    }
 }
 
 impl HistoryCell for PatchHistoryCell {
@@ -31,6 +38,42 @@ pub(crate) fn new_patch_event(
     PatchHistoryCell {
         changes,
         cwd: cwd.to_path_buf(),
+    }
+}
+
+#[derive(Debug)]
+pub(crate) struct TurnDiffHistoryCell {
+    unified_diff: String,
+    file_snapshots: Vec<TurnDiffFileSnapshot>,
+}
+
+impl TurnDiffHistoryCell {
+    pub(crate) fn unified_diff(&self) -> &str {
+        &self.unified_diff
+    }
+
+    pub(crate) fn file_snapshots(&self) -> &[TurnDiffFileSnapshot] {
+        &self.file_snapshots
+    }
+}
+
+impl HistoryCell for TurnDiffHistoryCell {
+    fn display_lines(&self, _width: u16) -> Vec<Line<'static>> {
+        Vec::new()
+    }
+
+    fn raw_lines(&self) -> Vec<Line<'static>> {
+        Vec::new()
+    }
+}
+
+pub(crate) fn new_turn_diff_event(
+    unified_diff: String,
+    file_snapshots: Vec<TurnDiffFileSnapshot>,
+) -> TurnDiffHistoryCell {
+    TurnDiffHistoryCell {
+        unified_diff,
+        file_snapshots,
     }
 }
 

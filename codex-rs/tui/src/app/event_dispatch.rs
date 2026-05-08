@@ -190,6 +190,19 @@ impl App {
 
                 tui.frame_requester().schedule_frame();
             }
+            AppEvent::OpenRewindPicker => {
+                self.open_rewind_picker(tui);
+            }
+            AppEvent::OpenRewindConfirmation { nth_user_message } => {
+                self.open_rewind_confirmation(nth_user_message, tui);
+            }
+            AppEvent::ApplyRewind {
+                nth_user_message,
+                restore_code,
+                restore_conversation,
+            } => {
+                self.apply_rewind(nth_user_message, restore_code, restore_conversation, tui);
+            }
             AppEvent::BeginInitialHistoryReplayBuffer => {
                 self.begin_initial_history_replay_buffer();
             }

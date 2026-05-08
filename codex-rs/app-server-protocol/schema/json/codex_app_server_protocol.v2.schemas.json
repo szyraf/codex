@@ -16107,12 +16107,76 @@
       "title": "TurnCompletedNotification",
       "type": "object"
     },
+    "TurnDiffFileContent": {
+      "properties": {
+        "bytes": {
+          "type": "string"
+        },
+        "mode": {
+          "$ref": "#/definitions/TurnDiffFileMode"
+        }
+      },
+      "required": [
+        "bytes",
+        "mode"
+      ],
+      "type": "object"
+    },
+    "TurnDiffFileMode": {
+      "enum": [
+        "regular",
+        "executable",
+        "symlink"
+      ],
+      "type": "string"
+    },
+    "TurnDiffFileSnapshot": {
+      "properties": {
+        "after": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/TurnDiffFileContent"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "afterPath": {
+          "type": "string"
+        },
+        "before": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/TurnDiffFileContent"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "beforePath": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "afterPath",
+        "beforePath"
+      ],
+      "type": "object"
+    },
     "TurnDiffUpdatedNotification": {
       "$schema": "http://json-schema.org/draft-07/schema#",
       "description": "Notification that the turn-level unified diff has changed. Contains the latest aggregated diff across all file changes in the turn.",
       "properties": {
         "diff": {
           "type": "string"
+        },
+        "fileSnapshots": {
+          "items": {
+            "$ref": "#/definitions/TurnDiffFileSnapshot"
+          },
+          "type": "array"
         },
         "threadId": {
           "type": "string"

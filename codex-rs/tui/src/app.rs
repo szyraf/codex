@@ -1258,7 +1258,7 @@ See the Codex keymap documentation for supported actions and examples."
                 TuiEvent::Draw | TuiEvent::Resize => {
                     if self.backtrack_render_pending {
                         self.backtrack_render_pending = false;
-                        self.render_transcript_once(tui);
+                        self.render_transcript_once(tui)?;
                     }
                     self.chat_widget.maybe_post_pending_notification(tui);
                     if self

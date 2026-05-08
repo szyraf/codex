@@ -271,10 +271,14 @@ impl ChatComposer {
                     .unwrap_or_else(|| first_line.clone());
                 popup.on_composer_text_change(filter_text);
                 if let Some(selected_cmd) = popup.selected_item() {
+                    let selected_command_name = popup.selected_command_name();
                     if selected_command_dispatches_immediately_on_tab(&selected_cmd)
                         && let CommandItem::Builtin(cmd) = &selected_cmd
                     {
-                        self.stage_selected_slash_command_history(&selected_cmd);
+                        self.stage_selected_slash_command_history(
+                            &selected_cmd,
+                            selected_command_name.as_deref(),
+                        );
                         self.draft.textarea.set_text_clearing_elements("");
                         self.draft.is_bash_mode = false;
                         return (InputResult::Command(*cmd), true);
@@ -288,9 +292,11 @@ impl ChatComposer {
                         return (InputResult::None, true);
                     }
 
-                    if let Some(completed_text) =
-                        selected_command_completion(&first_line, &selected_cmd)
-                    {
+                    if let Some(completed_text) = selected_command_completion(
+                        &first_line,
+                        &selected_cmd,
+                        selected_command_name.as_deref(),
+                    ) {
                         self.draft
                             .textarea
                             .set_text_clearing_elements(&completed_text);
@@ -321,6 +327,7 @@ impl ChatComposer {
                     .unwrap_or_else(|| first_line.clone());
                 popup.on_composer_text_change(filter_text);
                 if let Some(selected_cmd) = popup.selected_item() {
+                    let selected_command_name = popup.selected_command_name();
                     if self
                         .complete_selected_slash_command_preserving_existing_draft_tail_as_inline_args(
                             &selected_cmd,
@@ -329,9 +336,11 @@ impl ChatComposer {
                         return (InputResult::None, true);
                     }
 
-                    if let Some(completed_text) =
-                        selected_command_completion(&first_line, &selected_cmd)
-                    {
+                    if let Some(completed_text) = selected_command_completion(
+                        &first_line,
+                        &selected_cmd,
+                        selected_command_name.as_deref(),
+                    ) {
                         self.draft
                             .textarea
                             .set_text_clearing_elements(&completed_text);
@@ -351,6 +360,7 @@ impl ChatComposer {
                 ..
             } => {
                 if let Some(sel) = popup.selected_item() {
+                    let selected_command_name = popup.selected_command_name();
                     if self
                         .complete_selected_slash_command_preserving_existing_draft_tail_as_inline_args(
                             &sel,
@@ -360,7 +370,10 @@ impl ChatComposer {
                         return (result, true);
                     }
 
-                    self.stage_selected_slash_command_history(&sel);
+                    self.stage_selected_slash_command_history(
+                        &sel,
+                        selected_command_name.as_deref(),
+                    );
                     self.draft.textarea.set_text_clearing_elements("");
                     self.draft.is_bash_mode = false;
                     return (
@@ -493,8 +506,10 @@ pub(super) fn selected_command_dispatches_immediately_on_tab(command: &CommandIt
 pub(super) fn selected_command_completion(
     first_line: &str,
     command: &CommandItem,
+    completion_name: Option<&str>,
 ) -> Option<String> {
-    let selected_command_text = format!("/{}", command.command());
+    let selected_command_text =
+        format!("/{}", completion_name.unwrap_or_else(|| command.command()));
     (!first_line.trim_start().starts_with(&selected_command_text))
         .then(|| format!("{selected_command_text} "))
 }
